@@ -81,9 +81,9 @@ def execute(*args, fail=None):
 def fetch(path, asset=False):
     calls.append(path)
     if not asset:
-        assets = [{"name": n, "id": i} for i, n in enumerate(["SHA256SUMS", name, "other"])]
-        return io.BytesIO(json.dumps({"assets": assets}).encode())
-    return {"/0": lambda: io.BytesIO(sums), "/1": lambda: src.open("rb")}[path[-2:]]()
+        assets = [{"name": n, "id": i} for i, n in enumerate(["SHA256SUMS", name, "install.sh"])]
+        return io.BytesIO(json.dumps({"assets": assets, "tag_name": tag}).encode())
+    return {"/0": lambda: io.BytesIO(sums), "/1": lambda: src.open("rb"), "/2": lambda: io.BytesIO(installer)}[path[-2:]]()
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -98,6 +98,31 @@ with tempfile.TemporaryDirectory() as tmp:
     target = rd["Redirect"]().redirect_request(req, None, 302, "", {}, "https://example.org/object")
     assert not target.has_header("Authorization")
     calls = []
+    tag = Path("VERSION").read_text().strip()
+    installer = (dist / "install.sh").read_bytes()
+    assert installer == Path("install.sh").read_bytes()
+    args = ("wizard", "--repo", "owner/project", "--tag", tag)
+    execute(*args, fail="Existing installation")
+    assert not calls
+    data.rmdir()
+    launched = []
+
+    def launch(argv, **kw):
+        if argv[0] != "/bin/bash":
+            return real_run(argv, **kw)
+        assert Path(argv[1]).read_bytes() == installer
+        assert argv[2] == "--bin" and Path(argv[3]).read_bytes() == src.read_bytes()
+        assert kw["stdin"].read() == "terminal"
+        launched.append(True)
+
+    with patch.dict(rd, {"open": lambda *a: io.StringIO("terminal")}), patch.object(sp, "run", launch):
+        execute(*args)
+        installer += b"# tampered"
+        execute(*args, fail="Installer SHA256 mismatch")
+        assert launched == [True] and not binary.exists()
+    print("INSTALLER wizard verified downloads, terminal, existing node and tamper refusal", flush=True)
+    calls.clear()
+    data.mkdir()
     try:
         with patch.object(sp, "run", run), patch.object(sp, "check_output", output):
             with patch.object(rd["shutil"],"disk_usage",return_value=type("Usage",(),{"free":4096})()):

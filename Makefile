@@ -118,7 +118,8 @@ release: check-quic-patch
 		go build $(GOFLAGS) -trimpath -buildvcs=false $(LDFLAGS) -o "$(DIST_DIR)/raah-daro-linux-$$arch" $(CMD_DIR); \
 	done
 	install -m 0755 scripts/quick-install.sh "$(DIST_DIR)/quick-install.sh"
-	cd "$(DIST_DIR)" && sha256sum raah-daro-linux-amd64 raah-daro-linux-arm64 quick-install.sh > SHA256SUMS && sha256sum -c SHA256SUMS
+	install -m 0755 install.sh "$(DIST_DIR)/install.sh"
+	cd "$(DIST_DIR)" && sha256sum raah-daro-linux-amd64 raah-daro-linux-arm64 quick-install.sh install.sh > SHA256SUMS && sha256sum -c SHA256SUMS
 
 test-installer: release
 	python3 tests/installer/quick_install.py "$(DIST_DIR)"

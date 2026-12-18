@@ -389,9 +389,25 @@ def apply(opts, tmp):
     print("Installed", ver)
 
 
+def wizard(opts, tmp):
+    require(not opts.offline and opts.tag != "latest", "Wizard requires an explicit release tag")
+    require(not any(os.path.lexists(p) for p in (BIN, DATA, ENV, UNIT, LINK)),
+            "Existing installation detected. Back up and use the update procedure.")
+    binary = tmp / "raah-daro"
+    script = tmp / "install.sh"
+    with open("/dev/tty", "r") as tty:
+        print("Downloading Raah-Daro", opts.tag, "for", platform.machine(), flush=True)
+        candidate(opts, binary)
+        sums = download(opts.repo, opts.tag, script.name, script)
+        require(hashlib.sha256(script.read_bytes()).hexdigest() == checksum(sums, script.name),
+                "Installer SHA256 mismatch")
+        print("Verified binary and installer. Starting setup.", flush=True)
+        subprocess.run(["/bin/bash", str(script), "--bin", str(binary)], stdin=tty, check=True)
+
+
 def main():
     p = argparse.ArgumentParser(prog="quick-install.sh")
-    p.add_argument("command", nargs="?", choices=["install", "update", "rollback"], default="install")
+    p.add_argument("command", nargs="?", choices=["wizard", "install", "update", "rollback"], default="install")
     p.add_argument("--repo", default=os.environ.get("GH_REPO"))
     p.add_argument("--tag", default="latest")
     p.add_argument("--offline")
@@ -407,7 +423,10 @@ def main():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with tempfile.TemporaryDirectory(prefix=".rd-install-", dir=BIN.parent) as tmp:
-            apply(opts, Path(tmp))
+            if opts.command == "wizard":
+                wizard(opts, Path(tmp))
+            else:
+                apply(opts, Path(tmp))
     finally:
         os.close(lock)
 

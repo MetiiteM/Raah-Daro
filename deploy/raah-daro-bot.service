@@ -1,0 +1,51 @@
+[Unit]
+Description=Raah-Daro Independent Telegram Alert Bot (Kharej Server)
+Documentation=https://github.com/raah-daro
+After=network-online.target raah-daro.service
+Wants=network-online.target raah-daro.service
+
+[Service]
+Type=simple
+User=raah-daro
+Group=raah-daro
+WorkingDirectory=/var/lib/raah-daro
+StateDirectory=raah-daro
+StateDirectoryMode=0700
+
+Environment=GOMEMLIMIT=48MiB
+EnvironmentFile=-/etc/raah-daro/bot.env
+ExecStart=/usr/local/bin/raah-daro bot run --dir /var/lib/raah-daro --quiet
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=10s
+
+# Lightweight Resource Limits (completely decoupled from tunnel Data Plane)
+MemoryMax=64M
+MemoryHigh=48M
+CPUQuota=25%
+TasksMax=64
+LimitNOFILE=1024
+
+# Security Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/raah-daro
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=raah-daro-bot
+
+[Install]
+WantedBy=multi-user.target

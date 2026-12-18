@@ -1,0 +1,52 @@
+[Unit]
+Description=Raah-Daro Resilient Tunnel Daemon
+Documentation=https://github.com/raah-daro
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=raah-daro
+Group=raah-daro
+WorkingDirectory=/var/lib/raah-daro
+StateDirectory=raah-daro
+StateDirectoryMode=0700
+
+# Set RAAH_DARO_ARGS in /etc/raah-daro/daemon.env (no default session port)
+Environment=GOMEMLIMIT=200MiB
+EnvironmentFile=/etc/raah-daro/daemon.env
+ExecStart=/usr/local/bin/raah-daro daemon --dir /var/lib/raah-daro $RAAH_DARO_ARGS
+
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+
+# Resource Limits
+MemoryMax=256M
+MemoryHigh=192M
+CPUQuota=150%
+TasksMax=256
+LimitNOFILE=65536
+
+# Security Hardening (non-root, strict read-only rootfs except StateDirectory)
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/raah-daro
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=raah-daro
+
+[Install]
+WantedBy=multi-user.target

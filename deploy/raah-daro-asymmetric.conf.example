@@ -1,0 +1,17 @@
+# Optional systemd drop-in for enabling the emergency `asymmetric-quic` L3 carrier
+# AND Web Panel Asymmetric Spoof Scan WITHOUT running services as root.
+#
+# Install on BOTH Iran and Kharej nodes:
+#   sudo mkdir -p /etc/systemd/system/raah-daro.service.d /etc/systemd/system/raah-daro-panel.service.d
+#   sudo cp deploy/raah-daro-asymmetric.conf.example /etc/systemd/system/raah-daro.service.d/asymmetric.conf
+#   printf '[Service]\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW\nAmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW\n' | sudo tee /etc/systemd/system/raah-daro-panel.service.d/asymmetric.conf
+#   sudo systemctl daemon-reload && sudo systemctl restart raah-daro raah-daro-panel
+#
+# Also suppress kernel ICMP Port Unreachable / TCP RST replies on your tunnel port
+# (replace 9443 with your configured asymmetric-quic local port):
+#   UDP profile:      sudo iptables -A OUTPUT -p icmp --icmp-type port-unreachable -j DROP
+#   Fake-TCP profile: sudo iptables -A OUTPUT -p tcp --sport 9443 --tcp-flags RST RST -j DROP
+
+[Service]
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW

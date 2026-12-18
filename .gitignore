@@ -1,0 +1,45 @@
+# Binaries
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test artifacts
+*.test
+*.out
+coverage.txt
+
+# Local identity and keys (CRITICAL: never commit real private keys)
+.raah-daro/
+*.pem
+node.json
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Local state, packaging and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+*.log
+*.db
+*.sqlite*
+*.bak
+*.prev
+*.zip
+*.tar.gz
+dist/
+backups/
+__pycache__/
+tunnels.yaml
+panel.json
+peers.json

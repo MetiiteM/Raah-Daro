@@ -1,0 +1,35 @@
+name: Private Linux release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check tag and run tests
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          test "$GITHUB_REF_NAME" = "$(cat VERSION)"
+          go test -mod=vendor -race ./internal/... ./cmd/... && make check
+          make test-installer
+      - name: Publish assets to private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${flags[@]}" \
+            dist/raah-daro-linux-amd64 dist/raah-daro-linux-arm64 dist/SHA256SUMS dist/quick-install.sh

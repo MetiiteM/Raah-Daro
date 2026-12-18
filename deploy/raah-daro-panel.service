@@ -1,0 +1,51 @@
+[Unit]
+Description=Raah-Daro Web Monitoring Panel
+Documentation=https://github.com/raah-daro
+After=network-online.target raah-daro.service
+Wants=raah-daro.service
+
+[Service]
+Type=simple
+User=raah-daro
+Group=raah-daro
+WorkingDirectory=/var/lib/raah-daro
+StateDirectory=raah-daro
+StateDirectoryMode=0700
+
+Environment=GOMEMLIMIT=64MiB
+EnvironmentFile=-/etc/raah-daro/panel.env
+ExecStart=/usr/local/bin/raah-daro panel --dir /var/lib/raah-daro $RAAH_DARO_PANEL_ARGS
+
+Restart=always
+RestartSec=3s
+TimeoutStopSec=10s
+
+# Lightweight Decoupled Limits
+MemoryMax=96M
+MemoryHigh=72M
+CPUQuota=25%
+TasksMax=64
+LimitNOFILE=1024
+
+# Security Hardening (non-root, strict read-only rootfs except StateDirectory)
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/raah-daro
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+UMask=0077
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=raah-daro-panel
+
+[Install]
+WantedBy=multi-user.target

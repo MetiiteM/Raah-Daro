@@ -1,0 +1,7 @@
+09e5b385abe7d7e8c1f60115efd7685176515de07c9109f744aaaba692598f01  vendor/github.com/quic-go/quic-go/config.go
+1cbce8fe2361e6416735772310ca597a1c38939a10ca16c8796fffca16f0ddb5  vendor/github.com/quic-go/quic-go/interface.go
+33dee62df0afcc079da71c8487d68001edc77ff9685a742da6a822ca17996bf2  vendor/github.com/quic-go/quic-go/connection.go
+d6d737b3c6e64ac2ef42f161815c102cd49b16534b30b9fe3f626555efca18e3  vendor/github.com/quic-go/quic-go/internal/ackhandler/sent_packet_handler.go
+efbc6f9ebf8b199d9e3b3d439e316062b382012f9f3e8ac6f2730701f26070d4  vendor/github.com/quic-go/quic-go/internal/congestion/brutal.go
+408be8dc06858c7b81a7cfd94f1e78b0e508826e5abc580555fdabe13bb6c417  vendor/github.com/quic-go/quic-go/internal/congestion/brutal_test.go
+ca3adef8efb565dab85c3690d49d6a8edf1dd766586ece5d7cc443fc09471a41  vendor/github.com/quic-go/quic-go/brutal_config_test.go

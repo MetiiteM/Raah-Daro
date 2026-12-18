@@ -1,0 +1,40 @@
+# Line-precise allow-list for tests/security/redaction_scan.sh
+# Format: path | pattern | line | exact_match | reason
+# Directories, wildcards, and deny_prefix_ip entries are forbidden.
+# Any entry whose exact line and exact_match no longer match is flagged STALE (exit 1).
+
+cmd/raah-daro/cmd_daemon.go | non_rfc1918_ipv4 | 696 | 198.51.100.10 | CLI --connect help example using RFC 5737 TEST-NET-2 address
+cmd/raah-daro/cmd_daemon.go | non_rfc1918_ipv4 | 843 | 198.51.100.10 | CLI daemon usage example using RFC 5737 TEST-NET-2 address
+cmd/raah-daro/cmd_panel_bot.go | password_assign | 533 | Password:      configured | CLI status printout reporting PBKDF2-HMAC-SHA256 configured state
+cmd/raah-daro/cmd_peers.go | non_rfc1918_ipv4 | 55 | 203.0.113.10 | CLI --public flag example using RFC 5737 TEST-NET-3 address
+cmd/raah-daro/cmd_peers.go | non_rfc1918_ipv4 | 208 | 203.0.113.10 | CLI --addr flag example using RFC 5737 TEST-NET-3 address
+cmd/raah-daro/cmd_peers.go | non_rfc1918_ipv4 | 215 | 203.0.113.10 | CLI missing --addr error example using RFC 5737 TEST-NET-3 address
+deploy/README.md | non_rfc1918_ipv4 | 169 | 198.51.100.10 | Deployment guide --connect example using RFC 5737 TEST-NET-2 address
+internal/forwarder/proxy_protocol_test.go | non_rfc1918_ipv4 | 38 | 203.0.113.5 | PROXY v2 IPv4 encode test using RFC 5737 TEST-NET-3 address
+internal/forwarder/proxy_protocol_test.go | non_rfc1918_ipv4 | 49 | 203.0.113.5 | PROXY v2 IPv4 decode assertion using RFC 5737 TEST-NET-3 address
+internal/forwarder/proxy_protocol_test.go | non_rfc1918_ipv4 | 78 | 198.51.100.22 | PROXY v2 IPv4-mapped IPv6 encode test using RFC 5737 TEST-NET-2 address
+internal/forwarder/proxy_protocol_test.go | non_rfc1918_ipv4 | 86 | 198.51.100.22 | PROXY v2 IPv4-mapped IPv6 decode assertion using RFC 5737 TEST-NET-2 address
+internal/menu/menu_safety_test.go | non_rfc1918_ipv4 | 129 | 203.0.113.10 | Menu safety test peer fixture using RFC 5737 TEST-NET-3 address
+internal/menu/menu_service.go | non_rfc1918_ipv4 | 184 | 198.51.100.10 | Interactive menu --connect prompt example using RFC 5737 TEST-NET-2 address
+internal/menu/menu_test.go | non_rfc1918_ipv4 | 142 | 198.51.100.10 | Daemon args parser test input using RFC 5737 TEST-NET-2 address
+internal/menu/menu_test.go | non_rfc1918_ipv4 | 154 | 198.51.100.10 | Daemon args parser test assertion using RFC 5737 TEST-NET-2 address
+internal/menu/menu_test.go | non_rfc1918_ipv4 | 238 | 198.51.100.10 | Firewall hints test input using RFC 5737 TEST-NET-2 address
+internal/menu/menu_test.go | non_rfc1918_ipv4 | 648 | 203.0.113.10 | TUI box clamping test string using RFC 5737 TEST-NET-3 address
+internal/pairing/code_test.go | non_rfc1918_ipv4 | 11 | 203.0.113.10 | Pairing code round-trip test address using RFC 5737 TEST-NET-3 address
+internal/pairing/code_test.go | non_rfc1918_ipv4 | 53 | 192.0.2.10 | Pairing tamper test address using RFC 5737 TEST-NET-1 address
+internal/pairing/code_test.go | non_rfc1918_ipv4 | 82 | 192.0.2.10 | Pairing expiry test address using RFC 5737 TEST-NET-1 address
+internal/pairing/manager_test.go | non_rfc1918_ipv4 | 13 | 192.0.2.10 | Pairing manager consume test using RFC 5737 TEST-NET-1 address
+internal/pairing/manager_test.go | non_rfc1918_ipv4 | 49 | 192.0.2.10 | Pairing manager expiry test using RFC 5737 TEST-NET-1 address
+internal/panel/server_test.go | non_rfc1918_ipv4 | 457 | 198.51.100.10 | Panel peer fixture using RFC 5737 TEST-NET-2 address
+internal/peer/store_test.go | non_rfc1918_ipv4 | 29 | 192.0.2.10 | Peer store persistence test using RFC 5737 TEST-NET-1 address
+internal/stealth/config.go | non_rfc1918_ipv4 | 43 | 126.0.0.0 | Standard Chrome User-Agent version string ("Chrome/126.0.0.0"), not an IP address
+web/src/js/03-auth-polling.js | password_assign | 80 | password = ($("login-password") | Client-side login form DOM value extraction variable
+web/src/js/03-auth-polling.js | password_assign | 87 | password: password, | Client-side login request payload property
+web/src/js/06-speedtest-modals-init.js | non_rfc1918_ipv4 | 709 | 203.0.113.10 | Pairing modal input placeholder using RFC 5737 TEST-NET-3 address
+web/src/js/06-speedtest-modals-init.js | password_assign | 1237 | password: $("cred-current-pass").value, | Client-side credential update form current_password field
+web/src/js/06-speedtest-modals-init.js | password_assign | 1239 | password: $("cred-new-pass").value | Client-side credential update form new_password field
+web/static/app.js | password_assign | 642 | password = ($("login-password") | Generated bundle from web/src/js/03-auth-polling.js login DOM extraction
+web/static/app.js | password_assign | 648 | password: password, | Generated bundle from web/src/js/03-auth-polling.js login payload property
+web/static/app.js | non_rfc1918_ipv4 | 2795 | 203.0.113.10 | Generated bundle from web/src/js/06-speedtest-modals-init.js RFC 5737 placeholder
+web/static/app.js | password_assign | 3265 | password: $("cred-current-pass").value, | Generated bundle from web/src/js/06-speedtest-modals-init.js current_password field
+web/static/app.js | password_assign | 3267 | password: $("cred-new-pass").value | Generated bundle from web/src/js/06-speedtest-modals-init.js new_password field

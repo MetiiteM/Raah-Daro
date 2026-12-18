@@ -1,65 +1,81 @@
-<div align="center">
+# Raah-Daro
 
-# Raah-Daro · راه‌درو
+Encrypted server-to-server tunnels with direct and reverse connections, automatic failover, and a terminal menu.
 
-تونل رمزنگاری‌شده بین دو سرور با مدیریت از طریق ترمینال و پنل وب
+[![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-007D9C)](go.mod)
+[![Linux amd64 and arm64](https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-334155)](https://github.com/MetiiteM/Raah-Daro/releases)
+[![MIT License](https://img.shields.io/badge/license-MIT-217346)](LICENSE)
 
-**Linux** · **amd64 / arm64** · **v1.0.0-rc.2**
+## Quick start
 
-[نصب سریع](#install) · [دانلود نسخه](https://github.com/MetiiteM/Raah-Daro/releases/tag/v1.0.0-rc.2) · [مدیریت سرورها](docs/MANAGED_NODES_FA.md) · [English guide](docs/GUIDE.md)
-
-</div>
-
----
-
-<a id="install"></a>
-## نصب سریع
-
-روی هر **سرور تازه** با Linux و systemd، در ترمینال SSH اجرا کن. به Bash، curl، Python 3 و دسترسی sudo نیاز داری. اگر با root وارد شده‌ای، `sudo` را از اول دستور بردار.
+On each Linux server, run the following in a **root Bash shell**. The installer needs systemd, curl, flock, and standard Linux utilities. It downloads the binary for your CPU and verifies its SHA-256 checksum. No Go or Python installation is required.
 
 ```bash
-sudo bash -ec 'read -rsp "GitHub token: " t; echo; s=$(echo "Authorization: Bearer $t" | curl -qfsS -H @- -H "Accept: application/vnd.github.raw+json" "https://api.github.com/repos/MetiiteM/Raah-Daro/contents/scripts/quick-install.sh?ref=v1.0.0-rc.2"); GH_TOKEN=$t bash -c "$s" rd wizard --repo MetiiteM/Raah-Daro --tag v1.0.0-rc.2'
+bash <(curl -fsSL https://raw.githubusercontent.com/MetiiteM/Raah-Daro/main/install.sh)
 ```
 
-۱. در [تنظیمات GitHub](https://github.com/settings/personal-access-tokens/new) یک توکن کوتاه‌مدت از نوع Fine-grained بساز. فقط مخزن `MetiiteM/Raah-Daro` را انتخاب کن و مجوز **Contents → Read-only** بده.
+The public URL requires a public repository. For a private copy, use [authenticated or offline installation](docs/GUIDE.md#installation). The installer prefers the latest stable release. If none exists, it selects the newest published prerelease.
 
-۲. توکن را در اعلان `GitHub token` وارد کن. هنگام تایپ نمایش داده نمی‌شود. آن را داخل فرمان ننویس.
-
-۳. نصب‌کننده باینری متناسب با پردازنده و اسکریپت نصب را می‌گیرد، SHA-256 هر دو و نسخهٔ باینری را بررسی می‌کند و منوی راه‌اندازی را باز می‌کند. نیازی به نصب Go یا کلون مخزن روی سرور نیست.
-
-۴. روی سرور اول **Iran Primary** و روی سرور دوم **Kharej Secondary** را انتخاب کن. برای اتصال دو طرف، مراحل جفت‌سازی منو را دنبال کن.
-
-> این نسخه آزمایشی است. نصب سریع در صورت تشخیص نصب قبلی متوقف می‌شود. برای ارتقا ابتدا از داده‌ها بکاپ بگیر و [راهنمای نگهداری](docs/GUIDE.md) را ببین.
-
-## بعد از نصب
-
-| کار | فرمان |
-| ---: | :--- |
-| باز کردن منو در همان SSH | `sudo raah-daro menu` |
-| دیدن وضعیت سرویس | `sudo systemctl status raah-daro --no-pager` |
-| دیدن ۵۰ خط آخر گزارش | `sudo journalctl -u raah-daro -n 50 --no-pager` |
-| بررسی نسخه | `raah-daro version` |
-
-## راهنماها
-
-- [مدیریت دو سرور از یک پنل](docs/MANAGED_NODES_FA.md)
-- [تنظیم مستقل چند تونل](docs/TUNNELS.md)
-- [راهنمای اپراتور](docs/OPERATOR_PHASE5_FA.md)
-- [ساخت از سورس، بکاپ و بازیابی](docs/GUIDE.md)
-- [تغییرات پروتکل‌ها](docs/CHANGELOG_V7_ADDON_PROTOCOLS.md) · [گزارش بررسی RC.2](docs/RC2_AUDIT_FA.md)
-
-<details>
-<summary>نصب آفلاین و رفع خطا</summary>
-
-از [صفحهٔ انتشار](https://github.com/MetiiteM/Raah-Daro/releases/tag/v1.0.0-rc.2) فایل‌های `install.sh`، `SHA256SUMS` و باینری متناسب با معماری را در یک پوشهٔ خالی قرار بده. برای x86_64 از amd64 و برای aarch64 از arm64 استفاده کن. نمونهٔ amd64 در همان پوشه
+On a fresh interactive install, the menu opens automatically. Initialize each node, pair the two peers, and configure the endpoints before starting the service. Reopen the menu with either command.
 
 ```bash
-grep -E '  (install\.sh|raah-daro-linux-amd64)$' SHA256SUMS > selected.sha256 &&
-test "$(wc -l < selected.sha256)" -eq 2 &&
-sha256sum -c selected.sha256 &&
-sudo bash install.sh --bin ./raah-daro-linux-amd64
+sudo raah-daro menu
+sudo rd menu
 ```
 
-اگر GitHub خطای ۴۰۱ یا ۴۰۴ داد، اعتبار توکن، دسترسی به مخزن و وجود نسخه را بررسی کن. در صورت خطای هش، نصب را متوقف کن و فایل‌ها را دوباره از همان نسخه بگیر.
+### Offline installation
 
-</details>
+Transfer the current Bash installer, the matching Linux binary, and its `SHA256SUMS` from a trusted source to the same directory. For ARM64, replace `amd64` with `arm64`.
+
+```bash
+sudo bash install.sh --offline ./raah-daro-linux-amd64
+```
+
+## Key features
+
+- **Multiple tunnels** — Define direct and reverse tunnels together in [`tunnels.yaml`](docs/TUNNELS.md), with independent settings for each tunnel.
+- **Peer authentication** — Pair nodes using short-lived codes and pin Ed25519 identities for mutual TLS 1.3.
+- **Continuous health checks** — Track path quality and fail over when a path fails. Hybrid routing waits for a stable recovery before returning to the primary.
+- **Bidirectional link tests** — Compare direct and reverse connections with separate upload, download, and stability results.
+- **Optional management tools** — Use the web panel with passkeys or TOTP two-factor authentication, enable Telegram alerts, and create encrypted backups.
+
+## Transports
+
+| Name | Transport |
+| --- | --- |
+| `tcp-tls` | TLS over TCP |
+| `wss-tls` | WebSocket over TLS |
+| `h2-tls` | Multiplexed HTTP/2 streams |
+| `split-http` | Separate HTTP download and pipelined upload requests |
+| `quic` | Native QUIC over UDP |
+| `udp-obfs` | QUIC with padded UDP framing |
+| `wg-udp` | Authenticated UDP with WireGuard-style framing |
+| `asymmetric-quic` | Optional asymmetric QUIC transport |
+| `dnstt` | Low-bandwidth DNS TXT transport, disabled by default |
+
+## Common commands
+
+| Task | Command |
+| --- | --- |
+| Show the installed version | `rd version` |
+| Inspect node status | `sudo rd status --dir /var/lib/raah-daro` |
+| Check the daemon | `sudo systemctl status raah-daro` |
+| Follow logs | `sudo journalctl -fu raah-daro` |
+| Compare both directions | `rd linktest run --host HOST --token TOKEN --direction both` |
+| List installer options | `bash install.sh --help` |
+
+See the [operator guide](docs/GUIDE.md) for updates, rollback, and removal, or browse the [documentation](docs/).
+
+## Building from source
+
+Use Go 1.26 or later, GNU Make, and the checked-in vendor directory. The release workflow uses Go 1.27.4. Race tests require a C compiler on Linux.
+
+```bash
+make build     # Build bin/raah-daro
+make check     # Check formatting, run vet and tests, including race tests
+make release   # Create Linux binaries, installers and SHA256SUMS in dist/
+```
+
+## License
+
+Released under the [MIT License](LICENSE). Vendored dependencies retain their own licenses.

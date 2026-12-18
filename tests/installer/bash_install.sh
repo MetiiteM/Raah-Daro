@@ -24,7 +24,7 @@ install() {
   command install "${args[@]}"
 }
 systemctl() {
-  if [[ $1 == is-active ]]; then [[ -e $root/active ]]; return; fi
+  if [[ $1 == is-active ]]; then [[ -e $root/active ]] || return 3; return 0; fi
   if [[ $1 == restart && -e $root/fail ]]; then rm "$root/fail"; return 1; fi
   return 0
 }
@@ -34,7 +34,8 @@ curl() {
   while [[ $1 != -o ]]; do shift; done
   dest=$2
   case "$url" in
-    */releases/latest) echo 404; return ;;
+    */releases/latest)
+      if [[ -f $root/latest ]]; then cat "$root/latest" > "$dest"; else echo 404; return; fi ;;
     */releases\?*) cat "$root/releases" > "$dest" ;;
     */releases/tags/v1) cat "$root/stable" > "$dest" ;;
     */assets/123456789) cp "$root/asset" "$dest" ;;
@@ -84,4 +85,9 @@ run --bin "$root/asset"
 run uninstall
 cp "$root/asset" "$root/raah-daro-linux-amd64"
 run --offline "$root/raah-daro-linux-amd64"
+run uninstall
+sed 's/amd64/arm64/g' "$root/stable" > "$root/latest"
+sed -i 's/amd64/arm64/g' "$root/SHA256SUMS"
+cpu=aarch64 run
+[[ $("$bin") == first ]]
 echo "Bash installer lifecycle passed"

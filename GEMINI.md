@@ -72,7 +72,7 @@ Read the relevant SKILL.md first. Do not install new skills without asking me.
 
 See [v7 progress and verification](docs/CHANGELOG_V7_PLATFORM.md) before refreshing vendor dependencies.
 
-See [Phase 6 private releases, offline installation and rollback](docs/CHANGELOG_V7_PLATFORM.md#phase-6). Run `make test-installer` after changing release packaging or the quick installer.
+See [Phase 6 Linux releases, offline installation and rollback](docs/CHANGELOG_V7_PLATFORM.md#phase-6). Run `make test-installer` after changing release packaging or the quick installer.
 - See `docs/CHANGELOG_V7_ADDON_PROTOCOLS.md` for the `wg-udp`, `dnstt`, and pipelined `split-http` uplink additions on top of `v1.0.0-rc.2`.
 
 ### RC.2 add-on verification

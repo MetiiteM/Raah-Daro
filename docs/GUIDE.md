@@ -30,41 +30,42 @@ Release versions follow git tags (e.g. `v0.8.1`), with the root [VERSION](../VER
 | Component | Default State | How to Enable / Disable Anytime |
 |---|---|---|
 | Core Tunnel Daemon (`raah-daro.service`) | Always installed | `sudo raah-daro menu` (`[2]`) / `systemctl enable\|disable --now raah-daro` |
-| Web Panel (`raah-daro-panel.service`) | Optional (`--skip-panel` skips) | `install.sh --panel-mode readonly\|interactive` or `menu -> [6]` |
+| Web Panel (`raah-daro-panel.service`) | Optional | Install the [panel unit](../deploy/raah-daro-panel.service) and configure it in the menu |
 | Panel Interactive Controls (`POST /api/v1/*`) | Opt-in (`false` unless selected) | `RAAH_DARO_PANEL_CONTROLS=true\|false` or `menu -> [6] -> [5]` |
 | Telegram Alert Bot (`raah-daro-bot.service`) | Optional & disabled by default | `menu -> [7]` or `raah-daro bot init` + `bot enable\|disable` |
 | Xray / 3x-ui Sync (`integrate`) | On-demand only (never auto-runs) | `menu -> [5]` or `raah-daro integrate` |
 
 ---
 
-## Quick Start (`git clone` -> One-Command Setup)
+## Installation
+
+Use the [Bash installer](../install.sh) from the current source tree. The public one-liner is in the [README](../README.md#quick-start). The original v1.0.0-rc.2 release predates this installer. Use the current script with that release's binary and checksums.
+
+For a private repository, copy the script from an authenticated checkout to the server. Run these commands in a root Bash shell with a short-lived, read-only Contents token. The token is passed only to the installer.
 
 ```bash
-git clone https://github.com/MetiiteM/Raah-Daro.git raah-daro
-cd raah-daro
-sudo ./install.sh
+read -rsp 'GitHub token: ' token && echo
+GH_TOKEN="$token" bash install.sh --repo MetiiteM/Raah-Daro
+unset token
 ```
 
-`install.sh` never runs `curl | bash`, never mutates `iptables`/`ufw`, and never changes `sysctl` silently. It handles:
-1. Building from source cleanly (or using a supplied/local `./bin/raah-daro` or `--bin <path>`).
-2. Creating non-root system user `raah-daro:raah-daro`, `/var/lib/raah-daro` (`0700`), and `/etc/raah-daro` (`0750`).
-3. Installing hardened systemd units (`raah-daro.service`, `raah-daro-panel.service`, `raah-daro-bot.service`, `raah-daro@.service`).
-4. Guiding you through:
-   - **Fresh Iran (`primary`)** setup (`init`, `daemon.env`, optional pairing, optional loopback Web Panel + token)
-   - **Fresh Kharej (`secondary`)** setup (`init`, `daemon.env`, pairing join)
-   - **Migrate / Restore** from an encrypted `.rdbak` backup archive
-   - **Upgrade Binary & Units Only** cleanly preserving existing state
+The repository defaults to `MetiiteM/Raah-Daro`. Override it with `RAAH_DARO_REPO` or `--repo`. Use `--version TAG` for a specific release. For an independent integrity check, pass a trusted 64-character digest with `--sha256`. A release checksum alone only checks consistency with the downloaded manifest.
 
-Non-interactive example:
+The installer creates the service account, state directory, environment file, and hardened daemon unit. It preserves existing settings. Use `--no-menu` for unattended installation. Configure and pair the node before enabling the daemon. Additional units are available under [deploy](../deploy/).
+
+### Maintenance
+
+Back up the node and plan for a daemon restart before upgrading. Updates restart an active daemon and leave an inactive one stopped. A successful restart command alone does not establish end-to-end connectivity. Check the node and traffic after updating. Restart optional standalone services separately if needed.
+
 ```bash
-sudo ./install.sh --mode restore --backup /root/node.rdbak --yes
+sudo bash install.sh update
+sudo rd status --dir /var/lib/raah-daro
 ```
 
-### Verified Remote Install & Signed Updates (`setup.sh` / `update.sh`)
-Remote bootstrap (`setup.sh`) and upgrades (`update.sh`) never hardcode server addresses, reject plain HTTP and unencrypted `git://` remotes, and fail closed without modifying disk on any verification error:
-- Configure `RAAH_DARO_RELEASE_URL` (`https://` only), `RAAH_DARO_VERSION`, and a locally provisioned Ed25519 public key (`RAAH_DARO_SIGNING_PUBKEY`, default `/etc/raah-daro/release-signing.pub`) via environment variables or `/etc/raah-daro/update.env` (see [deploy/update.env.example](../deploy/update.env.example)).
-- Both scripts verify the archive SHA-256 and invoke `raah-daro update verify` / `raah-daro update apply` (`internal/update`) to verify the Ed25519 release manifest and apply atomic swaps with automatic rollback.
-- Optional source upgrades (`./update.sh --mode source --ref <signed-tag>`) require an `https://` or `ssh://` remote and a cryptographically verified git tag (`git verify-tag`).
+- `sudo bash install.sh rollback` swaps the binary with its saved predecessor. It does not restore configuration or data.
+- `sudo bash install.sh uninstall` removes the managed daemon unit, binary, saved predecessor, and alias. It retains the account, configuration, and state. Stop and remove any optional services using the binary first.
+- For offline updates, supply `update --offline FILE` with the matching `SHA256SUMS` beside the binary or pass `--sha256 HEX`.
+- The [Python-based installer](../scripts/quick-install.sh) remains available for operators who need forwarding probes during updates. Its flags differ from those of the root installer.
 
 ---
 
@@ -133,10 +134,7 @@ sudo -E raah-daro backup create --dir /var/lib/raah-daro --out /root/node-backup
 tar -czf /root/node-env.tar.gz -C /etc/raah-daro daemon.env panel.env 2>/dev/null || true
 ```
 
-On the new server after cloning `raah-daro`:
-```bash
-sudo ./install.sh --mode restore --backup /root/node-backup.rdbak --config-backup /root/node-env.tar.gz
-```
+On the new server, install with `--no-menu`, then follow the [backup and restore procedure](../deploy/README.md). Review environment files before restoring them to a different host.
 
 ---
 

@@ -102,13 +102,13 @@ The interactive menu adds profile actions, managed tests, live logs and signed b
 
 ## Phase 6
 
-### Private Linux releases
+### Linux releases
 
-Run `make release` with Go matching `go.mod`, GNU Make and coreutils. The target checks the vendored QUIC patch, uses the embedded web files and builds with `CGO_ENABLED=0`. The output in `dist/` contains `raah-daro-linux-amd64`, `raah-daro-linux-arm64`, `quick-install.sh` and `SHA256SUMS`. Run `make web` first when changing JavaScript. The older archive targets remain available.
+Run `make release` with Go matching `go.mod`, GNU Make and coreutils. The target checks the vendored QUIC patch, uses the embedded web files and builds with `CGO_ENABLED=0`. The output in `dist/` contains `raah-daro-linux-amd64`, `raah-daro-linux-arm64`, `quick-install.sh`, `install.sh` and `SHA256SUMS`. Run `make web` first when changing JavaScript. The older archive targets remain available.
 
-Before publishing, review the source, choose an unused version such as `vX.Y.Z`, update `VERSION` and commit the changes. A matching version tag pushed to a **private** GitHub repository triggers `.github/workflows/release.yml`. The workflow checks the version, runs the race suite, `make check` and `make test-installer`, then uploads the four files using the job's contents-write token. Tags with a prerelease suffix go to a prerelease. GitHub's latest stable release is the default for clients. Pass `--tag` to choose a specific release. Never reuse a published tag for different builds.
+Before publishing, review the source, choose an unused version such as `vX.Y.Z`, update `VERSION` and commit the changes. A matching version tag pushed to a public or private GitHub repository triggers `.github/workflows/release.yml`. The workflow checks the version, runs the race suite, `make check` and `make test-installer`, then uploads the five files using the job's contents-write token. Tags with a prerelease suffix go to a prerelease. The Bash installer uses `--version` to select a release. The older quick installer uses `--tag`. Never reuse a published tag for different builds.
 
-### One-command installation
+### Alternative installation with quick-install.sh
 
 Use Linux x86-64 or ARM64 with Bash, Python 3.8+, systemd and standard account tools. No Go compiler or git checkout is needed. Stage the reviewed `quick-install.sh` once via a trusted channel. Verify its checksum independently before running it as root. Set `GH_TOKEN` privately using a short-lived token with only Contents read permission on the selected repository. Avoid entering a literal token in shell history.
 

@@ -268,7 +268,11 @@ case $action in
     fi
     stage
     active=
-    systemctl is-active --quiet "$service" && active=1
+    if systemctl is-active --quiet "$service"; then
+      active=1
+    else
+      [[ $? == 3 ]] || die "Cannot determine daemon state"
+    fi
     cp -p "$bin" "$tmp/old"
     mv -T "$tmp/new" "$bin"
     if [[ -n $active ]] && ! systemctl restart "$service"; then
@@ -279,13 +283,12 @@ case $action in
     mv -T "$tmp/old" "$prev"
     echo "Completed $action" ;;
   uninstall)
-    [[ -f $bin ]] || die "No installation"
-    if exists "$unit"; then
-      grep -Fxq '# Managed by Raah-Daro install.sh' "$unit" || die "Unmanaged service. Inspect $unit first."
-      systemctl disable --now "$service"
-      rm -f -- "$unit"
-      systemctl daemon-reload
-    fi
+    [[ -f $bin && -L $link ]] || die "No managed installation"
+    [[ -f $unit && ! -L $unit ]] || die "Missing or redirected service unit"
+    grep -Fxq '# Managed by Raah-Daro install.sh' "$unit" || die "Unmanaged service. Inspect $unit first."
+    systemctl disable --now "$service"
+    rm -f -- "$unit"
+    systemctl daemon-reload
     rm -f -- "$link" "$bin" "$prev"
     echo "Removed Raah-Daro. Retained $etc, $data and the service account." ;;
 esac

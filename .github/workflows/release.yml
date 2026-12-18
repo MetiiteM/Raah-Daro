@@ -1,4 +1,4 @@
-name: Private Linux release
+name: Linux release
 on:
   workflow_dispatch:
   push:
@@ -7,7 +7,6 @@ permissions:
   contents: read
 jobs:
   release:
-    if: github.event.repository.private && (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -29,18 +28,12 @@ jobs:
           go test -mod=vendor -race ./internal/... ./cmd/...
           make check
           make test-installer
-      - name: Publish assets to private release
+      - name: Publish release assets
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           flags=()
           if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            flags+=(--verify-tag)
-          else
-            gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' > "$RUNNER_TEMP/tags"
-            if grep -Fxq "$RELEASE_TAG" "$RUNNER_TEMP/tags"; then exit 1; fi
-            flags+=(--target "$GITHUB_SHA")
-          fi
-          gh release create "$RELEASE_TAG" --generate-notes "${flags[@]}" \
-            dist/raah-daro-linux-amd64 dist/raah-daro-linux-arm64 dist/SHA256SUMS dist/quick-install.sh dist/install.sh
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes "${flags[@]}" \
+            dist/raah-daro-linux-amd64 dist/raah-daro-linux-arm64 dist/SHA256SUMS dist/quick-install.sh install.sh

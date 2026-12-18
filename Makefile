@@ -122,4 +122,5 @@ release: check-quic-patch
 	cd "$(DIST_DIR)" && sha256sum raah-daro-linux-amd64 raah-daro-linux-arm64 quick-install.sh install.sh > SHA256SUMS && sha256sum -c SHA256SUMS
 
 test-installer: release
+	bash tests/installer/bash_install.sh
 	python3 tests/installer/quick_install.py "$(DIST_DIR)"

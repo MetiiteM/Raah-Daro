@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Scripted end-to-end interactive TUI session capture (C2).
-# Runs raah-daro menu inside a throwaway data directory, visits top-level options,
+# Exercises the interactive menu inside a throwaway data directory, visits top-level options,
 # exercises invalid input and destructive confirmation prompts, quits cleanly,
 # strips ANSI escapes into transcript.txt, and captures 80x24 tmux snapshots if available.
 

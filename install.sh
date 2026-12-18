@@ -253,11 +253,11 @@ case $action in
     configure
     mv -T "$tmp/new" "$bin"
     [[ -L $link ]] || ln -s "$bin" "$link"
-    echo "Installed. Run sudo rd menu to configure the node."
+    echo "Installed. Run rd to configure the node."
     if [[ -t 0 && -t 1 && -z $no_menu ]]; then
       rm -rf -- "$tmp"
       exec 9<&-
-      exec /usr/local/bin/raah-daro menu
+      exec "$link"
     fi ;;
   update|rollback)
     [[ -f $bin && -x $bin ]] || die "No installation"

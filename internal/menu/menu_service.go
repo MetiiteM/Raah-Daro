@@ -319,7 +319,7 @@ func (m *Menu) actionConfigureEndpoints() bool {
 	existing["RAAH_DARO_ARGS"] = FormatDaemonArgs(cur)
 	bakPath, sErr := SaveEnvFile(
 		m.opts.EnvFile,
-		"Raah-Daro Tunnel Daemon Environment (managed by raah-daro menu)",
+		"Raah-Daro Tunnel Daemon Environment (managed by rd)",
 		"raah-daro",
 		os.FileMode(DefaultEnvFileMode),
 		existing,

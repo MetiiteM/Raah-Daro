@@ -20,7 +20,7 @@ import (
 	"raah-daro/internal/store"
 )
 
-// Options configures the interactive terminal management panel (`raah-daro menu`).
+// Options configures the interactive terminal management panel (`rd`).
 type Options struct {
 	DataDir          string
 	SocketPath       string

@@ -16,12 +16,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/MetiiteM/Raah-Daro/main/inst
 
 The public URL requires a public repository. For a private copy, use [authenticated or offline installation](docs/GUIDE.md#installation). The installer prefers the latest stable release. If none exists, it selects the newest published prerelease.
 
-On a fresh interactive install, the menu opens automatically. Initialize each node, pair the two peers, and configure the endpoints before starting the service. Reopen the menu with either command.
+On a fresh interactive install, the menu opens automatically. Initialize each node, pair the two peers, and configure the endpoints before starting the service. To reopen the menu from a root SSH session, run the following command.
 
 ```bash
-sudo raah-daro menu
-sudo rd menu
+rd
 ```
+
+From a non-root account with administrator privileges, use `sudo rd`.
 
 ### Offline installation
 

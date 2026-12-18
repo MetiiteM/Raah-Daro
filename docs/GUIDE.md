@@ -9,9 +9,9 @@
 - **Continuous Health & Failover**: EWMA RTT, jitter, packet/retransmission loss scoring, dead-peer detection, graceful `drain`/`undrain`, and routing policies (`quality`, `weighted`, `failover_only`, `hybrid`, `pinned`).
 - **Stealth & Anti-Probe Profiles**: `--stealth covert` / `--stealth decoy` (active-probe HTTP decoy defense, secret WebSocket path, SNI/Host camouflage, TLS ClientHello fragmentation & uTLS fingerprint mimicry).
 - **Modular Opt-In Operational Stack** (enable only what you need; sidecars can be toggled or disabled anytime without affecting the tunnel Data Plane):
-  - **Terminal Control Panel**: `sudo raah-daro menu` (always available locally)
+  - **Terminal Control Panel**: `rd` (always available locally)
   - **Web Monitoring & Management Panel**: Optional standalone `raah-daro-panel.service` on `127.0.0.1:8088` with Bearer token, optional interactive POST controls (`readonly` vs `interactive`), and optional RFC 6238 TOTP 2FA (`ssh -N -L 8088:127.0.0.1:8088 ...`).
-  - **Telegram Alert Bot (Kharej)**: Optional standalone `raah-daro-bot.service` with offline alert queue, read-only status/policy commands, and instant toggle via `raah-daro bot enable`/`disable` or `raah-daro menu`.
+  - **Telegram Alert Bot (Kharej)**: Optional standalone `raah-daro-bot.service` with offline alert queue, read-only status/policy commands, and instant toggle via `raah-daro bot enable`/`disable` or `rd`.
   - **AES-256-GCM Encrypted Backups & Migration**: Single-file `.rdbak` archives + single-command restore.
 
 ## Dependencies & Versioning
@@ -29,7 +29,7 @@ Release versions follow git tags (e.g. `v0.8.1`), with the root [VERSION](../VER
 
 | Component | Default State | How to Enable / Disable Anytime |
 |---|---|---|
-| Core Tunnel Daemon (`raah-daro.service`) | Always installed | `sudo raah-daro menu` (`[2]`) / `systemctl enable\|disable --now raah-daro` |
+| Core Tunnel Daemon (`raah-daro.service`) | Always installed | `rd` (`[2]`) / `systemctl enable\|disable --now raah-daro` |
 | Web Panel (`raah-daro-panel.service`) | Optional | Install the [panel unit](../deploy/raah-daro-panel.service) and configure it in the menu |
 | Panel Interactive Controls (`POST /api/v1/*`) | Opt-in (`false` unless selected) | `RAAH_DARO_PANEL_CONTROLS=true\|false` or `menu -> [6] -> [5]` |
 | Telegram Alert Bot (`raah-daro-bot.service`) | Optional & disabled by default | `menu -> [7]` or `raah-daro bot init` + `bot enable\|disable` |
@@ -69,12 +69,12 @@ sudo rd status --dir /var/lib/raah-daro
 
 ---
 
-## Interactive Terminal Control Panel (`raah-daro menu`)
+## Interactive Terminal Control Panel (`rd`)
 
-Run at any time on an installed node:
+Open the menu in a root SSH session with the command below. Use `sudo rd` from an administrator account.
 
 ```bash
-sudo raah-daro menu
+rd
 ```
 
 | Option | Capabilities |

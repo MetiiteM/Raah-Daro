@@ -26,7 +26,8 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          go test -mod=vendor -race ./internal/... ./cmd/... && make check
+          go test -mod=vendor -race ./internal/... ./cmd/...
+          make check
           make test-installer
       - name: Publish assets to private release
         env:

@@ -21,6 +21,8 @@ func DisplayName(id string) string {
 		return "WireGuard UDP"
 	case CarrierDNSTT:
 		return "DNSTT (Emergency DNS)"
+	case CarrierICMP:
+		return "ICMP Echo (Emergency)"
 	}
 	return id
 }

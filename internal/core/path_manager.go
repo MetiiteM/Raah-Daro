@@ -309,6 +309,10 @@ func NewPathManager(myID *identity.Identity, peerStore *peer.Store, cfg ManagerC
 	if err != nil {
 		return nil, err
 	}
+	icmpCarrier, err := transport.NewICMPCarrierWithStealth(myID, peerStore, cfg.DialTimeout, normStealth)
+	if err != nil {
+		return nil, err
+	}
 
 	var fbPol policy.FallbackPolicy
 	if cfg.PolicyStore != nil {
@@ -341,6 +345,7 @@ func NewPathManager(myID *identity.Identity, peerStore *peer.Store, cfg ManagerC
 			transport.CarrierAsymmetricQUIC: asymCarrier,
 			transport.CarrierWGUDP:          wgUDPCarrier,
 			transport.CarrierDNSTT:          dnsttCarrier,
+			transport.CarrierICMP:           icmpCarrier,
 		},
 		fallbackPol: fallbackPol,
 		fallbackCtl: fbCtrl,

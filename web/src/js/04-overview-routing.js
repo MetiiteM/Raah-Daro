@@ -815,7 +815,7 @@
         const mtuBadge = $("lt-job-mtu");
         if (mtuBadge) {
           mtuBadge.classList.toggle("hidden", !(rep.path_mtu > 0));
-          mtuBadge.textContent = rep.path_mtu > 0 ? "MTU " + rep.path_mtu : "";
+          mtuBadge.textContent = rep.path_mtu > 0 ? "MTU " + rep.path_mtu + " · MSS " + (rep.recommended_mss || "—") : "";
         }
         if ($("lt-job-fill")) $("lt-job-fill").style.width = pct + "%";
         if ($("lt-job-progress-wrap")) $("lt-job-progress-wrap").setAttribute("aria-valuenow", String(pct));
@@ -980,8 +980,8 @@
             kv(fa ? "دانلود میانگین / اوج" : "Download avg / peak", bs.sustained_down_mbps.toFixed(1) + " / " + bs.peak_down_mbps.toFixed(1) + " Mbps"),
             kv(fa ? "آپلود میانگین / اوج" : "Upload avg / peak", bs.sustained_up_mbps.toFixed(1) + " / " + bs.peak_up_mbps.toFixed(1) + " Mbps"),
             kv(fa ? "تأخیر میانگین / بیشینه" : "Latency avg / max", bs.avg_rtt_ms.toFixed(0) + " / " + bs.max_rtt_ms.toFixed(0) + " ms"),
-            kv("Path MTU", String(bs.path_mtu || 1500)),
-            kv("TCP MSS Clamp", bs.suggested_mss_clamp > 0 ? String(bs.suggested_mss_clamp) : (fa ? "خودکار (۰)" : "0 (Auto)")),
+            kv("Path MTU", String(rep.path_mtu || "—")),
+            kv("TCP MSS Clamp", String(rep.recommended_mss || bs.suggested_mss_clamp || "—")),
             kv(fa ? "پروفایل کارایی" : "Perf Profile", bs.perf_profile || "balanced"),
             kv(fa ? "Keepalive / تپش" : "Keepalive / HB", bs.keepalive_sec + "s / " + bs.heartbeat_sec + "s")
           );

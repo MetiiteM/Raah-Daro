@@ -44,7 +44,7 @@
     if (box.hidden) return;
     const fa = state.lang !== "en";
     const label = (en, persian) => fa ? persian : en;
-    const states = {UP:"متصل", WAITING:"در انتظار", RECOVERING:"بازیابی", DEGRADED:"افت کیفیت", ONE_WAY:"قطع یک‌طرفه", STALLED:"توقف انتقال", ERROR:"خطا", OFF:"خاموش", DOWN:"قطع"};
+    const states = {LIMIT_REACHED:"سقف مصرف پر شد", UP:"متصل", WAITING:"در انتظار", RECOVERING:"بازیابی", DEGRADED:"افت کیفیت", ONE_WAY:"قطع یک‌طرفه", STALLED:"توقف انتقال", ERROR:"خطا", OFF:"خاموش", DOWN:"قطع"};
     const short=id=>id?String(id).slice(0,10):"—";
     const peers=[...new Set(rows.map(r=>r.peer_id).filter(Boolean))];
     const active=rows.filter(r=>r.paths>0&&["UP","DEGRADED"].includes(r.state)&&!(Date.now()-Date.parse(r.observed)>20000));
@@ -97,6 +97,7 @@
         sw.setAttribute("role","switch");sw.setAttribute("aria-checked",String(row.state!=="OFF"));sw.setAttribute("aria-label",row.name);
         tools.append(sw);
       }
+      tools.append(profileQuota(row));
       item.appendChild(top);
       const info = el("div",{class:"profile-info"});
       info.appendChild(cell(label("Sent / received","حجم ارسال / دریافت"),fmtBytes(row.tx)+" / "+fmtBytes(row.rx)));

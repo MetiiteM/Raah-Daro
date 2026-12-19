@@ -122,6 +122,9 @@ func (s *Service) authorize(actor string, p tunnels.Profile) error {
 	if actor == "" {
 		return nil
 	}
+	if p.Mode == "l3" || p.WireProfile != "" {
+		return errors.New("privileged network profiles require a local operator")
+	}
 	g := s.config.Nodes[actor]
 	if !g.Write || actor != p.Peer || !slices.Contains(g.Endpoints, p.Endpoint) {
 		return errors.New("profile or endpoint outside delegated scope")

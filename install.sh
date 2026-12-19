@@ -6,6 +6,7 @@ usage() {
   cat <<'HELP'
 Usage: bash install.sh [install|update|rollback|uninstall] [options]
   install              Install on a fresh Linux system, then open the menu on a TTY
+  apply rd://LINK      Install if needed, then import a trusted profile
   update               Replace the binary and save the previous version
   rollback             Swap the installed and previous versions
   uninstall            Remove managed binaries and service, retain settings and data
@@ -25,11 +26,13 @@ die() { echo "Error: $*" >&2; exit 1; }
 exists() { [[ -e $1 || -L $1 ]]; }
 
 action=install
+setup_link=
 repo=${RAAH_DARO_REPO:-MetiiteM/Raah-Daro}
 token=${GH_TOKEN:-}
 unset GH_TOKEN
 tag= file= pin= trusted= no_menu=
 case ${1:-} in
+  apply) [[ ${2:-} == rd://?* ]] || die "Expected rd:// link"; setup_link=$2; shift 2 ;;
   install|update|rollback|uninstall) action=$1; shift ;;
 esac
 while (($#)); do
@@ -248,11 +251,17 @@ for path in "$bin" "$prev" "$etc" "$data"; do
 done
 case $action in
   install)
-    ! exists "$bin" || die "Already installed. Use update."
-    stage
-    configure
-    mv -T "$tmp/new" "$bin"
+    if ! exists "$bin"; then
+      stage
+      configure
+      mv -T "$tmp/new" "$bin"
+    elif [[ -z $setup_link ]]; then
+      die "Already installed. Use update."
+    fi
     [[ -L $link ]] || ln -s "$bin" "$link"
+    if [[ -n $setup_link ]]; then
+      runuser -u raah-daro -- "$bin" link apply --dir "$data" "$setup_link"
+    fi
     echo "Installed. Run rd to configure the node."
     if [[ -t 0 && -t 1 && -z $no_menu ]]; then
       rm -rf -- "$tmp"

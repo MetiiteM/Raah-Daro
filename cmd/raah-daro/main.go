@@ -99,6 +99,11 @@ func main() {
 		runUpdate(os.Args[2:])
 	case "speedtest":
 		runSpeedtest(os.Args[2:])
+	case "link", "proxy":
+		if e := operator(command, os.Args[2:]); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
 	case "linktest":
 		runLinktest(os.Args[2:])
 	case "help", "-h", "--help":
@@ -140,6 +145,8 @@ func printUsage() {
 	fmt.Println("  backup     Create, inspect, or restore encrypted node state backups (AES-256-GCM)")
 	fmt.Println("  update     Manage Ed25519 release signing, verification, atomic update, rollback & offline bundles")
 	fmt.Println("  speedtest  Measure tunnel path latency, jitter, loss, and bandwidth")
+	fmt.Println("  link       Export or apply a tunnel setup link")
+	fmt.Println("  proxy      Enable, disable or inspect the local proxy")
 	fmt.Println("  linktest   Bidirectional multi-protocol link test (serve|run)")
 	fmt.Println("  version    Display version information")
 	fmt.Println("  help       Show help for commands")

@@ -2,6 +2,7 @@ package linktest
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +117,7 @@ func TestJobManagerAndBestSettings(t *testing.T) {
 	if !final.Done {
 		t.Fatal("linktest job did not complete within deadline")
 	}
-	if final.BestSettings == nil || final.BestSettings.PathMTU < 1280 {
+	if final.BestSettings == nil || (runtime.GOOS == "linux" && final.BestSettings.PathMTU != 1500) || (runtime.GOOS != "linux" && final.BestSettings.PathMTU != 0) {
 		t.Fatalf("expected valid BestSettings with PathMTU, got %+v", final.BestSettings)
 	}
 	live := RenderLiveTable(final)

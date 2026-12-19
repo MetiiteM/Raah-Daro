@@ -19,7 +19,7 @@ func TestTrafficCatalogRoundTrip(t *testing.T) {
 		}
 		labels[e.DisplayName] = true
 	}
-	if len(labels) != 9 {
+	if len(labels) != 10 {
 		t.Fatal(labels)
 	}
 	const name = transport.CarrierWSS

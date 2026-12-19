@@ -148,6 +148,8 @@ func TestTwoIndependentTunnels(t *testing.T) {
 	for _, l := range reserved {
 		must(t, l.Close())
 	}
+	a.monitor.quotaDir = t.TempDir()
+	b.monitor.quotaDir = t.TempDir()
 	must(t, a.apply(ctx, in))
 	must(t, b.apply(ctx, out))
 	for _, i := range b.active {
@@ -177,6 +179,9 @@ func TestTwoIndependentTunnels(t *testing.T) {
 	must(t, e)
 	defer stable.Close()
 	echo(t, stable)
+	if b.monitor.counters["second"].meter.Used() < 10 || a.monitor.counters["second"].meter.Used() < 10 {
+		t.Fatal("duplex traffic not recorded")
+	}
 	blocked, e := net.Dial("tcp", second.ingress[0].Addr().String())
 	must(t, e)
 	defer blocked.Close()

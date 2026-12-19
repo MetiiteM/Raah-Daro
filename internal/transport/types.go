@@ -29,6 +29,9 @@ const (
 
 	// CarrierDNSTT is an emergency low-bandwidth DNS TXT tunnel carrier over pinned mTLS 1.3.
 	CarrierDNSTT = "dnstt"
+
+	// CarrierICMP is an emergency authenticated ICMP Echo tunnel carrier over pinned mTLS 1.3.
+	CarrierICMP = "icmp"
 )
 
 const (
@@ -316,6 +319,32 @@ func DefaultDNSTTSpec() TransportSpec {
 			MinScore: 5,
 		},
 		SelectWhen: "emergency_dns_only",
+		RemoveWhen: "owner_disabled",
+	}
+}
+
+// DefaultICMPSpec returns the opt-in emergency spec for authenticated ICMP Echo transport.
+// Disabled and ineligible by default; requires explicit operator activation and CAP_NET_RAW on Linux.
+func DefaultICMPSpec() TransportSpec {
+	return TransportSpec{
+		Name:     CarrierICMP,
+		Enabled:  false,
+		Role:     RoleEmergency,
+		Priority: 45,
+		EligibleFor: EligibleScopes{
+			HealthCheck:   false,
+			RealTraffic:   false,
+			LoadBalancing: false,
+		},
+		Limits: TransportLimits{
+			MaxWarmPaths: 2,
+		},
+		Thresholds: TransportThresholds{
+			MaxLoss:  0.45,
+			MaxRTT:   4 * time.Second,
+			MinScore: 5,
+		},
+		SelectWhen: "emergency_icmp_only",
 		RemoveWhen: "owner_disabled",
 	}
 }

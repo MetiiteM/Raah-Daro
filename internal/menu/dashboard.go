@@ -14,7 +14,7 @@ var dashItems = []struct{ key, title, short string }{
 	{"d", "Overview", "Overview"}, {"t", "Link test", "Link test"}, {"1", "Identity & peers", "Peers"},
 	{"2", "Tunnel service", "Service"}, {"3", "Status & doctor", "Doctor"}, {"4", "Carriers & policy", "Policy"},
 	{"5", "Ports & Xray sync", "Ports"}, {"6", "Web panel", "Web panel"}, {"7", "Telegram bot", "Bot"},
-	{"8", "Backup & restore", "Backup"}, {"9", "Kernel & ops", "Ops"}, {"m", "Profiles & maintenance", "Profiles"}, {"w", "Setup wizard", "Setup"},
+	{"8", "Backup & restore", "Backup"}, {"9", "Kernel & ops", "Ops"}, {"m", "Profiles & maintenance", "Profiles"}, {"x", "Setup links", "Links"}, {"y", "Local proxy", "Proxy"}, {"w", "Setup wizard", "Setup"},
 }
 
 type dashData struct {
@@ -353,7 +353,7 @@ func (d *dashboard) frame(th uiTheme, version string, w, h int) []string {
 	for i := 0; i < h-4; i++ {
 		left, right := "", ""
 		j := i
-		if h >= 30 {
+		if h >= 4+2*len(dashItems) {
 			if i%2 == 1 {
 				j = -1
 			} else {

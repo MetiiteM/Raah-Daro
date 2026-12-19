@@ -257,6 +257,7 @@ func (m *Menu) actionPinPolicy(ctx context.Context) bool {
 		{Key: transport.CarrierUDPObfs, Label: "udp-obfs — Pin to ChaCha20 obfuscated UDP carrier (no CAP_NET_RAW)"},
 		{Key: transport.CarrierWGUDP, Label: "wg-udp — WG-style UDP"},
 		{Key: transport.CarrierDNSTT, Label: "dnstt — Emergency DNS"},
+		{Key: transport.CarrierICMP, Label: "icmp — Emergency ICMP Echo (requires CAP_NET_RAW)"},
 		{Key: transport.CarrierAsymmetricQUIC, Label: "asymmetric-quic — Pin to emergency L3 QUIC carrier (requires CAP_NET_RAW)"},
 		{Key: "custom", Label: "custom — Enter specific Path ID from table above"},
 	}

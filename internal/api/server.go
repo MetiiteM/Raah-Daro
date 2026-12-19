@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"raah-daro/internal/localproxy"
 	"raah-daro/internal/managed"
 	"raah-daro/internal/tunnels"
 	"runtime"
@@ -47,6 +48,7 @@ type ServerConfig struct {
 
 // Server exposes read/control endpoints strictly over a local 0600 Unix domain socket.
 type Server struct {
+	proxy      localproxy.Manager
 	cfg        ServerConfig
 	startedAt  time.Time
 	staleAfter time.Duration
@@ -89,6 +91,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/proxy", s.handleProxy)
 	mux.HandleFunc("/v1/managed", s.handleManaged)
 	mux.HandleFunc("/v1/status", s.handleStatus)
 	mux.HandleFunc("/v1/test-observation", s.testObservation)
@@ -172,6 +175,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	s.stopped = true
+	s.proxy.Do(localproxy.Config{Action: "disable"})
 	ln := s.listener
 	s.mu.Unlock()
 

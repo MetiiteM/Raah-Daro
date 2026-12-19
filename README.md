@@ -53,6 +53,7 @@ sudo bash install.sh --offline ./raah-daro-linux-amd64
 | `wg-udp` | Authenticated UDP with WireGuard-style framing |
 | `asymmetric-quic` | Optional asymmetric QUIC transport |
 | `dnstt` | Low-bandwidth DNS TXT transport, disabled by default |
+| `icmp` | Emergency ICMP Echo (`icmp://`, `RoleEmergency`), opt-in and disabled by default |
 
 ## Common commands
 
@@ -66,6 +67,25 @@ sudo bash install.sh --offline ./raah-daro-linux-amd64
 | List installer options | `bash install.sh --help` |
 
 See the [operator guide](docs/GUIDE.md) for updates, rollback, and removal, or browse the [documentation](docs/).
+
+## Layer 3 and Layer 4
+
+Profiles default to Layer 4 port forwarding. Linux operators can opt into a point-to-point IPv4 TUN interface with `mode: l3` over pinned TCP-TLS. This requires access to the TUN device and network administration privileges. Setup does not grant additional capabilities automatically.
+
+See [the profile reference](docs/TUNNELS.md#optional-layer-3-profiles) for paired configurations, constraints, and [explicit UDP settings](docs/TUNNELS.md#udp-profile-settings). The catalog includes ten transports, including the opt-in emergency `icmp://` (ICMP Echo) carrier.
+
+## Operator tools
+
+| Task | Command |
+| --- | --- |
+| Export a checksummed profile | `rd link export --tunnel office` |
+| Import a trusted profile | `rd link apply 'rd://PAYLOAD'` |
+| Start a local SOCKS5 listener | `rd proxy enable socks5 127.0.0.1:1080` |
+| Inspect or stop the listener | `rd proxy status` or `rd proxy disable` |
+
+The local proxy also supports HTTP CONNECT and optional credentials. Linux link tests report IPv4 path MTU and a recommended TCP MSS. Each profile can set a cumulative `quota_gb` and distribute connections across healthy TCP backends using `|` in the target.
+
+See [setup links, quota controls, backend pools and diagnostics](docs/TUNNELS.md) for configuration examples and limits. These features require a build from this branch on the participating nodes.
 
 ## Building from source
 

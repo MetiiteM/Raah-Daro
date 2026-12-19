@@ -18,35 +18,42 @@ type Sample struct {
 	control.Result
 }
 type Status struct {
-	PeerID      string        `json:"peer_id"`
-	Ports       []int         `json:"ports,omitempty"`
-	Name        string        `json:"name"`
-	Direction   string        `json:"direction"`
-	Protocol    string        `json:"protocol"`
-	State       string        `json:"state"`
-	Paths       int           `json:"paths"`
-	Connections int64         `json:"connections"`
-	TX          int64         `json:"tx"`
-	RX          int64         `json:"rx"`
-	Up          float64       `json:"up"`
-	Down        float64       `json:"down"`
-	RTT         float64       `json:"rtt"`
-	Loss        float64       `json:"loss"`
-	Jitter      float64       `json:"jitter"`
-	Observed    time.Time     `json:"observed"`
-	Outage      time.Time     `json:"outage,omitzero"`
-	Recovery    time.Time     `json:"recovery,omitzero"`
-	Peer        *control.View `json:"peer,omitempty"`
-	Test        *control.Test `json:"test,omitempty"`
-	History     []Sample      `json:"history,omitempty"`
-	Best        string        `json:"best,omitempty"`
+	Mode         string        `json:"mode,omitempty"`
+	QuotaGB      float64       `json:"quota_gb"`
+	UsedBytes    uint64        `json:"used_bytes"`
+	LimitReached bool          `json:"limit_reached"`
+	PeerID       string        `json:"peer_id"`
+	Ports        []int         `json:"ports,omitempty"`
+	Name         string        `json:"name"`
+	Direction    string        `json:"direction"`
+	Protocol     string        `json:"protocol"`
+	State        string        `json:"state"`
+	Paths        int           `json:"paths"`
+	Connections  int64         `json:"connections"`
+	TX           int64         `json:"tx"`
+	RX           int64         `json:"rx"`
+	Up           float64       `json:"up"`
+	Down         float64       `json:"down"`
+	RTT          float64       `json:"rtt"`
+	Loss         float64       `json:"loss"`
+	Jitter       float64       `json:"jitter"`
+	Observed     time.Time     `json:"observed"`
+	Outage       time.Time     `json:"outage,omitzero"`
+	Recovery     time.Time     `json:"recovery,omitzero"`
+	Peer         *control.View `json:"peer,omitempty"`
+	Test         *control.Test `json:"test,omitempty"`
+	History      []Sample      `json:"history,omitempty"`
+	Best         string        `json:"best,omitempty"`
 }
 type Monitor struct {
-	store   journal
-	mu      sync.RWMutex
-	rows    []Status
-	tests   map[string]*control.Test
-	history map[string][]Sample
+	// Owned by the single reconciliation loop.
+	quotaDir string
+	counters map[string]*counter
+	store    journal
+	mu       sync.RWMutex
+	rows     []Status
+	tests    map[string]*control.Test
+	history  map[string][]Sample
 }
 
 func (m *Monitor) Snapshot() []Status {
@@ -87,26 +94,36 @@ func summarize(i *instance, now time.Time) Status {
 	p := i.profile
 	ep, _ := transport.ParseEndpoint(p.Endpoint)
 	s := Status{PeerID: p.Peer, Name: p.Name, Direction: p.Direction, Protocol: transport.DisplayName(ep.Carrier), Observed: now, State: "WAITING"}
-	paths := i.manager.Snapshot().ActivePaths
-	s.Paths = len(paths)
-	for _, l := range i.ingress {
-		v := l.Stats()
-		s.Connections += v.ActiveStreams
-		s.TX += v.BytesSent
-		s.RX += v.BytesReceived
-	}
-	var best session.PathInfo
-	for j, path := range paths {
-		v := path.Info
-		if j == 0 || v.State == session.PathStateUp && best.State != session.PathStateUp || v.State == best.State && v.Score > best.Score {
-			best = v
+	s.Mode = p.Mode
+	if i.l3 != nil {
+		var up bool
+		up, s.TX, s.RX = i.l3.Stats()
+		if up {
+			s.Paths = 1
+			s.State = "UP"
 		}
-	}
-	if len(paths) > 0 {
-		s.State = string(best.State)
-		s.RTT = float64(best.EWMARTT) / 1e6
-		s.Loss = best.LossRate * 100
-		s.Jitter = float64(best.Jitter) / 1e6
+	} else {
+		paths := i.manager.Snapshot().ActivePaths
+		s.Paths = len(paths)
+		for _, l := range i.ingress {
+			v := l.Stats()
+			s.Connections += v.ActiveStreams
+			s.TX += v.BytesSent
+			s.RX += v.BytesReceived
+		}
+		var best session.PathInfo
+		for j, path := range paths {
+			v := path.Info
+			if j == 0 || v.State == session.PathStateUp && best.State != session.PathStateUp || v.State == best.State && v.Score > best.Score {
+				best = v
+			}
+		}
+		if len(paths) > 0 {
+			s.State = string(best.State)
+			s.RTT = float64(best.EWMARTT) / 1e6
+			s.Loss = best.LossRate * 100
+			s.Jitter = float64(best.Jitter) / 1e6
+		}
 	}
 	prev := i.previous
 	s.Outage = prev.Outage
@@ -207,10 +224,16 @@ func (g *group) sample(f File, now time.Time) {
 				state = "OFF"
 			}
 			ep, _ := transport.ParseEndpoint(p.Endpoint)
-			rows = append(rows, Status{PeerID: p.Peer, Name: p.Name, Direction: p.Direction, Protocol: transport.DisplayName(ep.Carrier), State: state, Observed: now})
+			row := Status{Mode: p.Mode, PeerID: p.Peer, Name: p.Name, Direction: p.Direction, Protocol: transport.DisplayName(ep.Carrier), State: state, Observed: now}
+			row.usage(p, m.counters[p.Name])
+			if row.LimitReached && state != "OFF" {
+				row.State = "LIMIT_REACHED"
+			}
+			rows = append(rows, row)
 			continue
 		}
 		s := summarize(i, now)
+		s.usage(i.profile, m.counters[p.Name])
 		s.PeerID = i.profile.Peer
 		s.Test = m.recent(i.profile.Peer, now)
 		ports := make([]control.Port, 0, len(i.profile.Mappings))

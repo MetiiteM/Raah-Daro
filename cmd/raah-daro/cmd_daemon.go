@@ -728,6 +728,7 @@ func runDaemon(args []string) {
 	listenSplitHTTP := fs.String("listen-split-http", "", "Bind address for incoming decoupled Split-HTTP (split-http) listener (e.g. 0.0.0.0:19448/api/v1/stream)")
 	listenWGUDP := fs.String("listen-wg-udp", "", "Bind address for incoming WireGuard-style AEAD UDP (wg-udp) listener (e.g. 0.0.0.0:51820)")
 	listenDNSTT := fs.String("listen-dnstt", "", "Bind address for emergency DNSTT DNS TXT listener (e.g. 0.0.0.0:5353/t.raah.local)")
+	listenICMP := fs.String("listen-icmp", "", "Bind address for emergency ICMP Echo listener (e.g. 0.0.0.0:5244)")
 	var connectAddrs stringListFlag
 	fs.Var(&connectAddrs, "connect", "Remote peer address to connect and maintain (e.g. 198.51.100.10:9091, wss://198.51.100.10:9443/ws, or quic://198.51.100.10:19445)")
 	maxWarmPaths := fs.Int("max-warm-paths", 4, "Maximum number of concurrent warm tunnel paths")
@@ -1019,6 +1020,9 @@ func runDaemon(args []string) {
 	if *listenDNSTT != "" {
 		pm.EnsureCarrierFromFlag(transport.CarrierDNSTT)
 	}
+	if *listenICMP != "" {
+		pm.EnsureCarrierFromFlag(transport.CarrierICMP)
+	}
 	if *listenQUIC != "" {
 		pm.EnsureCarrierFromFlag(transport.CarrierQUIC)
 	}
@@ -1252,6 +1256,7 @@ func runDaemon(args []string) {
 		{*listenSplitHTTP, "split-http://", "SplitHTTP", "decoupled GET/POST over mTLS 1.3"},
 		{*listenWGUDP, "wg-udp://", "WG-UDP", "WireGuard-style AEAD UDP mTLS 1.3"},
 		{*listenDNSTT, "dnstt://", "DNSTT", "emergency DNS TXT over mTLS 1.3"},
+		{*listenICMP, "icmp://", "ICMP", "emergency ICMP Echo over mTLS 1.3"},
 		{*listenQUIC, "quic://", "QUIC", "native QUIC mTLS 1.3"},
 		{*listenUDPObfs, "udp-obfs://", "UDP-Obfs", "ChaCha20-obfuscated UDP mTLS 1.3"},
 		{*listenAsym, "asymmetric-quic://", "Asym", "emergency L3 mTLS 1.3"},

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"raah-daro/internal/control"
 	"reflect"
 	"time"
@@ -13,11 +14,13 @@ import (
 	"raah-daro/internal/core"
 	"raah-daro/internal/forwarder"
 	"raah-daro/internal/identity"
+	"raah-daro/internal/l3tun"
 	"raah-daro/internal/peer"
 	"raah-daro/internal/transport"
 )
 
 type instance struct {
+	l3       *l3tun.Engine
 	exchange *control.Exchange
 	previous Status
 	profile  Profile
@@ -29,6 +32,10 @@ type instance struct {
 
 func (i *instance) close() {
 	i.cancel()
+	if i.l3 != nil {
+		i.l3.Close()
+		return
+	}
 	for _, l := range i.ingress {
 		_ = l.Close()
 	}
@@ -50,7 +57,9 @@ func bindings(p Profile, ep transport.Endpoint) []binding {
 	var out []binding
 	if p.Direction == "reverse" {
 		network := "tcp"
-		if ep.Carrier == transport.CarrierQUIC || ep.Carrier == transport.CarrierUDPObfs || ep.Carrier == transport.CarrierWGUDP || ep.Carrier == transport.CarrierDNSTT || ep.Carrier == transport.CarrierAsymmetricQUIC {
+		if ep.Carrier == transport.CarrierICMP {
+			network = "icmp"
+		} else if ep.Carrier == transport.CarrierQUIC || ep.Carrier == transport.CarrierUDPObfs || ep.Carrier == transport.CarrierWGUDP || ep.Carrier == transport.CarrierDNSTT || ep.Carrier == transport.CarrierAsymmetricQUIC {
 			network = "udp"
 		}
 		out = append(out, binding{network, ep.Addr})
@@ -131,7 +140,25 @@ func (g *group) prepare(ctx context.Context, p Profile, old *instance) (*instanc
 		return nil, e
 	}
 	cfg.Logf = func(format string, a ...any) { g.logf("[%s] %s", p.Name, fmt.Sprintf(format, a...)) }
+	v, err := g.monitor.counter(p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if v != nil {
+		cfg.SessionConfig.Traffic = v.meter
+	}
 	cfg.SessionConfig.Exchange = &control.Exchange{}
+	if p.Mode == "l3" {
+		lcfg, err := p.l3Config()
+		if err != nil {
+			return nil, err
+		}
+		engine, err := l3tun.New(lcfg, ep.Addr, p.Direction == "direct", g.id, g.peers, p.Peer, cfg.SessionConfig.Traffic, cfg.Logf)
+		if err != nil {
+			return nil, err
+		}
+		return &instance{l3: engine, exchange: cfg.SessionConfig.Exchange, profile: p, ports: ports}, nil
+	}
 	pm, e := core.NewPathManager(g.id, g.peers.TLSView(p.Peer), cfg)
 	if e != nil {
 		return nil, e
@@ -142,6 +169,13 @@ func (g *group) prepare(ctx context.Context, p Profile, old *instance) (*instanc
 func (i *instance) start(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	i.cancel = cancel
+	if i.l3 != nil {
+		err := i.l3.Start(ctx)
+		if err != nil {
+			cancel()
+		}
+		return err
+	}
 	p := i.profile
 	opts := forwarder.IngressOptions{Budget: forwarder.NewBudget(ctx, p.MaxConns, p.MaxMbps), PerfProfile: i.manager.SessionConfig().PerfProfile, MSS: p.MSS}
 	for idx, m := range p.Mappings {
@@ -178,10 +212,25 @@ func (g *group) apply(ctx context.Context, f File) error {
 	wanted := map[string]bool{}
 	for _, p := range f.Tunnels {
 		wanted[p.Name] = p.Enabled == nil || *p.Enabled
+		v, e := g.monitor.counter(p.Name)
+		if e != nil {
+			wanted[p.Name] = false
+			g.logf("[%s] quota: %v", p.Name, e)
+			continue
+		}
+		if v != nil {
+			v.meter.SetLimit(p.limit())
+			if p.limit() > 0 && v.meter.Used() >= p.limit() {
+				wanted[p.Name] = false
+			}
+			if old := g.active[p.Name]; old != nil {
+				old.profile.QuotaGB = p.QuotaGB
+			}
+		}
 	}
 	for name, old := range g.active {
 		paired, ok := g.peers.GetPeer(old.profile.Peer)
-		if !wanted[name] || !ok || paired.Status == "revoked" {
+		if !wanted[name] || !ok || paired.Status == "revoked" || old.l3 != nil && old.l3.Failed() {
 			old.close()
 			delete(g.active, name)
 			g.logf("[%s] stopped", name)
@@ -222,16 +271,22 @@ func (g *group) apply(ctx context.Context, f File) error {
 	return errors.Join(errs...)
 }
 
+const profileInterval = 750 * time.Millisecond
+
 // Watch retains the last valid configuration on read/parse errors.
 // Explicitly saving tunnels: [] stops all named profiles.
 func Watch(ctx context.Context, monitor *Monitor, path string, id *identity.Identity, peers *peer.Store, logf func(string, ...any)) {
 	g := group{monitor, id, peers, map[string]*instance{}, logf}
-	tick := time.NewTicker(5 * time.Second)
+	tick := time.NewTicker(profileInterval)
 	defer tick.Stop()
 	g.watch(ctx, path, tick.C)
 }
 
 func (g *group) watch(ctx context.Context, path string, ticks <-chan time.Time) {
+	if g.monitor != nil {
+		g.monitor.quotaDir = filepath.Dir(path)
+	}
+	defer g.flushUsage()
 	defer func() {
 		for _, i := range g.active {
 			i.close()
@@ -271,6 +326,7 @@ func (g *group) watch(ctx context.Context, path string, ticks <-chan time.Time) 
 			case <-ctx.Done():
 				return
 			case <-meter.C:
+				g.flushUsage()
 				g.sample(current, time.Now().UTC())
 			case <-ticks:
 				break wait

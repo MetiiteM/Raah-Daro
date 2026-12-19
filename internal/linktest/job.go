@@ -303,13 +303,17 @@ func RunWithProgress(ctx context.Context, rawCfg RunConfig, onUpdate func(Report
 	}
 	wg.Wait()
 
-	// Optional Path MTU estimation on the best surviving transport.
-	if ctx.Err() == nil && cfg.Mode != ModeQuick {
+	// Measure the client-to-server IPv4 path once per report.
+	if ctx.Err() == nil && !cfg.skipMTU {
 		mu.Lock()
 		rep.Phase = "MTU_PROBE"
 		mu.Unlock()
 		emit(true)
-		rep.PathMTU = probePathMTU(ctx, cfg, rep.Results)
+		mtu := probePathMTU(ctx, cfg)
+		mu.Lock()
+		rep.PathMTU = mtu
+		rep.RecommendedMSS = recommendedMSS(mtu)
+		mu.Unlock()
 	}
 
 	// Phase 2: Sequential isolated throughput benchmarks on queued carriers.
@@ -991,63 +995,6 @@ func streamDownloadMeasured(rw io.ReadWriter, token string, payloadBytes int, on
 	return nil
 }
 
-func probePathMTU(ctx context.Context, cfg RunConfig, results []ProtocolResult) int {
-	// Prefer UDP/QUIC when available to expose L3 path fragmentation limits cleanly; else TCP-TLS.
-	probeProto := ""
-	probePort := cfg.BasePort
-	for _, want := range []string{"quic", "asymmetric-quic", "tcp-tls", "wss-tls"} {
-		for _, r := range results {
-			if r.Protocol == want && r.Status == StatusQueued {
-				probeProto = r.Protocol
-				probePort = r.Port
-				break
-			}
-		}
-		if probeProto != "" {
-			break
-		}
-	}
-	if probeProto == "" {
-		return 1500
-	}
-
-	pCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	conn, err := dialProtocol(pCtx, cfg, probeProto, probePort)
-	if err != nil {
-		return 1500
-	}
-	defer conn.Close()
-
-	// Send 3 padded echo lines (1420, 1360, 1280 payload bytes) over existing LT1 ping command.
-	if _, err := fmt.Fprintf(conn, "LT1 %s ping 3\n", cfg.Token); err != nil {
-		return 1500
-	}
-	br := bufio.NewReader(conn)
-	sizes := []struct {
-		payload int
-		mtu     int
-	}{
-		{1420, 1500},
-		{1360, 1440},
-		{1280, 1360},
-	}
-	bestMTU := 1280
-	for idx, s := range sizes {
-		pad := strings.Repeat("M", s.payload)
-		if _, err := fmt.Fprintf(conn, "%d %s\n", idx, pad); err != nil {
-			continue
-		}
-		line, rErr := br.ReadString('\n')
-		if rErr == nil && strings.HasPrefix(line, "PONG ") && len(line) >= s.payload {
-			if s.mtu > bestMTU {
-				bestMTU = s.mtu
-			}
-		}
-	}
-	return bestMTU
-}
-
 func computeExtendedRTTStats(rtts []float64) (avg, jitter, minV, maxV float64) {
 	if len(rtts) == 0 {
 		return 0, 0, 0, 0
@@ -1215,14 +1162,7 @@ func finalizeReport(rep *Report, cfg RunConfig) {
 			return
 		}
 		mtu := rep.PathMTU
-		if mtu <= 0 {
-			mtu = 1500
-		}
-		mssClamp := 0
-		if mtu < 1500 {
-			mssClamp = mtu - 40
-		}
-
+		mssClamp := recommendedMSS(mtu)
 		perfProf := "balanced"
 		avgBW := (b.UploadMbps + b.DownloadMbps) / 2.0
 		if b.AvgRTTMs > 0 && b.AvgRTTMs <= 45 && avgBW < 80 {

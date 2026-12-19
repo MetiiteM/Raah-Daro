@@ -35,6 +35,7 @@ func NewRegistry() *Registry {
 	r.specs[CarrierAsymmetricQUIC] = DefaultAsymmetricQUICSpec()
 	r.specs[CarrierWGUDP] = DefaultWGUDPSpec()
 	r.specs[CarrierDNSTT] = DefaultDNSTTSpec()
+	r.specs[CarrierICMP] = DefaultICMPSpec()
 	return r
 }
 

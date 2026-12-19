@@ -130,15 +130,15 @@ func (p Profile) config() (core.ManagerConfig, transport.Endpoint, error) {
 		return fail("invalid or unsupported endpoint")
 	}
 	switch ep.Carrier {
-	case transport.CarrierAsymmetricQUIC, transport.CarrierWGUDP, transport.CarrierDNSTT:
+	case transport.CarrierAsymmetricQUIC, transport.CarrierWGUDP, transport.CarrierDNSTT, transport.CarrierICMP:
 		u, e := url.Parse(p.Endpoint)
 		if e != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(p.Endpoint, "#%") || (ep.Carrier != transport.CarrierDNSTT && u.Path != "") {
 			return fail("invalid carrier endpoint options")
 		}
-		if ep.Carrier == transport.CarrierAsymmetricQUIC {
+		if ep.Carrier == transport.CarrierAsymmetricQUIC || ep.Carrier == transport.CarrierICMP {
 			ip := net.ParseIP(u.Hostname()).To4()
 			if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.IPv4bcast) {
-				return fail("asymmetric-quic requires a unicast IPv4 endpoint")
+				return fail(ep.Carrier + " requires a unicast IPv4 endpoint")
 			}
 		}
 		if ep.Carrier == transport.CarrierDNSTT {

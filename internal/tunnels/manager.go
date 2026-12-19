@@ -57,7 +57,9 @@ func bindings(p Profile, ep transport.Endpoint) []binding {
 	var out []binding
 	if p.Direction == "reverse" {
 		network := "tcp"
-		if ep.Carrier == transport.CarrierQUIC || ep.Carrier == transport.CarrierUDPObfs || ep.Carrier == transport.CarrierWGUDP || ep.Carrier == transport.CarrierDNSTT || ep.Carrier == transport.CarrierAsymmetricQUIC {
+		if ep.Carrier == transport.CarrierICMP {
+			network = "icmp"
+		} else if ep.Carrier == transport.CarrierQUIC || ep.Carrier == transport.CarrierUDPObfs || ep.Carrier == transport.CarrierWGUDP || ep.Carrier == transport.CarrierDNSTT || ep.Carrier == transport.CarrierAsymmetricQUIC {
 			network = "udp"
 		}
 		out = append(out, binding{network, ep.Addr})

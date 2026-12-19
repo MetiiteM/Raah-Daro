@@ -27,6 +27,11 @@ func TestExplicitUDPProfile(t *testing.T) {
 		if e != nil || c.Asymmetric.WireProfile != asymmetric.WireProfileUDP || c.Asymmetric.MTU != 1400 || c.Asymmetric.FECGroup != 4 || c.QUICBrutalMbps != 25 || len(c.Asymmetric.SourceIPs) != 0 {
 			t.Fatal(c, e)
 		}
+		ft := p
+		ft.WireProfile = "fake-tcp"
+		if fc, _, fe := ft.config(); fe != nil || fc.Asymmetric.WireProfile != asymmetric.WireProfileFakeTCP {
+			t.Fatal(fc, fe)
+		}
 		for _, bad := range []func(*Profile){func(v *Profile) { v.FECGroup = 1 }, func(v *Profile) { v.FECGroup = 17 }, func(v *Profile) { v.MTU = 100 }, func(v *Profile) { v.WireProfile = "invalid" }, func(v *Profile) { v.WireProfile = "" }, func(v *Profile) { v.BrutalMbps = 1000001 }, func(v *Profile) { v.Endpoint = "quic://192.0.2.20:4567" }} {
 			v := p
 			bad(&v)

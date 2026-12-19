@@ -40,8 +40,8 @@ func (p Profile) configureMode(cfg *core.ManagerConfig, ep transport.Endpoint) e
 	if p.WireProfile == "" && p.MTU == 0 && p.BrutalMbps == 0 && p.FECGroup == 0 {
 		return nil
 	}
-	if ep.Carrier != transport.CarrierAsymmetricQUIC || p.WireProfile != "udp" {
-		return errors.New("extended L4 fields require asymmetric-quic with wire_profile udp")
+	if ep.Carrier != transport.CarrierAsymmetricQUIC || (p.WireProfile != "udp" && p.WireProfile != "fake-tcp") {
+		return errors.New("extended L4 fields require asymmetric-quic with wire_profile udp or fake-tcp")
 	}
 	if p.MTU != 0 && (p.MTU < 1350 || p.MTU > 9000) || p.BrutalMbps > 1000000 || p.FECGroup < 0 || p.FECGroup == 1 || p.FECGroup > 16 {
 		return errors.New("invalid UDP mtu, brutal_mbps or fec_group")
@@ -49,7 +49,11 @@ func (p Profile) configureMode(cfg *core.ManagerConfig, ep transport.Endpoint) e
 	if p.Fine.Brutal != 0 || p.Fine.FEC != 0 {
 		return errors.New("do not mix UDP profile settings with fine_tune pacing or FEC")
 	}
-	cfg.Asymmetric.WireProfile = asymmetric.WireProfileUDP
+	if p.WireProfile == "fake-tcp" {
+		cfg.Asymmetric.WireProfile = asymmetric.WireProfileFakeTCP
+	} else {
+		cfg.Asymmetric.WireProfile = asymmetric.WireProfileUDP
+	}
 	cfg.Asymmetric.MTU = p.MTU
 	cfg.Asymmetric.FECGroup = p.FECGroup
 	cfg.QUICBrutalMbps = p.BrutalMbps

@@ -214,6 +214,11 @@ func ParseEndpoint(raw string) (Endpoint, error) {
 			Carrier: CarrierAsymmetricQUIC,
 			Addr:    u.Host,
 		}, nil
+	case "icmp":
+		return Endpoint{
+			Carrier: CarrierICMP,
+			Addr:    u.Host,
+		}, nil
 	default:
 		return Endpoint{}, fmt.Errorf("unsupported transport carrier scheme %q", u.Scheme)
 	}

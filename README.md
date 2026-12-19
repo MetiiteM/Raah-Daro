@@ -53,6 +53,7 @@ sudo bash install.sh --offline ./raah-daro-linux-amd64
 | `wg-udp` | Authenticated UDP with WireGuard-style framing |
 | `asymmetric-quic` | Optional asymmetric QUIC transport |
 | `dnstt` | Low-bandwidth DNS TXT transport, disabled by default |
+| `icmp` | Emergency ICMP Echo (`icmp://`, `RoleEmergency`), opt-in and disabled by default |
 
 ## Common commands
 
@@ -71,7 +72,7 @@ See the [operator guide](docs/GUIDE.md) for updates, rollback, and removal, or b
 
 Profiles default to Layer 4 port forwarding. Linux operators can opt into a point-to-point IPv4 TUN interface with `mode: l3` over pinned TCP-TLS. This requires access to the TUN device and network administration privileges. Setup does not grant additional capabilities automatically.
 
-See [the profile reference](docs/TUNNELS.md#optional-layer-3-profiles) for paired configurations, constraints, and [explicit UDP settings](docs/TUNNELS.md#udp-profile-settings). The catalog includes nine transports. ICMP Echo is not a supported carrier.
+See [the profile reference](docs/TUNNELS.md#optional-layer-3-profiles) for paired configurations, constraints, and [explicit UDP settings](docs/TUNNELS.md#udp-profile-settings). The catalog includes ten transports, including the opt-in emergency `icmp://` (ICMP Echo) carrier.
 
 ## Operator tools
 

@@ -197,7 +197,7 @@ func runPolicyPin(args []string) {
 		low := strings.ToLower(arg)
 		if low == transport.CarrierTCPTLS || low == transport.CarrierWSS || low == transport.CarrierSplitHTTP ||
 			low == transport.CarrierH2 || low == transport.CarrierQUIC || low == transport.CarrierUDPObfs ||
-			low == transport.CarrierWGUDP || low == transport.CarrierDNSTT || low == transport.CarrierAsymmetricQUIC {
+			low == transport.CarrierWGUDP || low == transport.CarrierDNSTT || low == transport.CarrierICMP || low == transport.CarrierAsymmetricQUIC {
 			targetCarrier = low
 		} else {
 			targetPath = arg

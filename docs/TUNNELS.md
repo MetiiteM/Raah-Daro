@@ -50,12 +50,12 @@ Existing `asymmetric-quic` profiles without the new fields retain their prior be
 
 | Field | Validation |
 | --- | --- |
-| `wire_profile` | Set to `udp` to opt into these fields. |
+| `wire_profile` | Set to `udp` or `fake-tcp` to opt into explicit wire profile settings. |
 | `mtu` | Zero selects the carrier default. The supported explicit range is 1350–9000. This setting is passed to the carrier configuration. The underlying QUIC initial packet size remains fixed. |
 | `brutal_mbps` | Zero disables fixed pacing. Otherwise use 1–1000000 Mbps. |
 | `fec_group` | Zero disables parity. Otherwise use 2–16. |
 
-Use the profile-level fields for UDP. Do not also specify nonzero pacing or FEC under `fine_tune`. The new fields do not enable a new ICMP transport. The existing transport catalog still has nine entries.
+Use the profile-level fields for UDP/Fake-TCP. Do not also specify nonzero pacing or FEC under `fine_tune`. The transport catalog includes ten entries, including the opt-in emergency `icmp://` (ICMP Echo, `RoleEmergency`) carrier.
 
 ## Sharing a setup link
 

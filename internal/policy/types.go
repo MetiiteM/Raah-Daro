@@ -98,6 +98,7 @@ func DefaultPolicyConfig() PolicyConfig {
 			transport.CarrierAsymmetricQUIC: transport.DefaultAsymmetricQUICSpec(),
 			transport.CarrierWGUDP:          transport.DefaultWGUDPSpec(),
 			transport.CarrierDNSTT:          transport.DefaultDNSTTSpec(),
+			transport.CarrierICMP:           transport.DefaultICMPSpec(),
 		},
 		Source: "default",
 	}

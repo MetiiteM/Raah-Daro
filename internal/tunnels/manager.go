@@ -14,11 +14,13 @@ import (
 	"raah-daro/internal/core"
 	"raah-daro/internal/forwarder"
 	"raah-daro/internal/identity"
+	"raah-daro/internal/l3tun"
 	"raah-daro/internal/peer"
 	"raah-daro/internal/transport"
 )
 
 type instance struct {
+	l3       *l3tun.Engine
 	exchange *control.Exchange
 	previous Status
 	profile  Profile
@@ -30,6 +32,10 @@ type instance struct {
 
 func (i *instance) close() {
 	i.cancel()
+	if i.l3 != nil {
+		i.l3.Close()
+		return
+	}
 	for _, l := range i.ingress {
 		_ = l.Close()
 	}
@@ -140,6 +146,17 @@ func (g *group) prepare(ctx context.Context, p Profile, old *instance) (*instanc
 		cfg.SessionConfig.Traffic = v.meter
 	}
 	cfg.SessionConfig.Exchange = &control.Exchange{}
+	if p.Mode == "l3" {
+		lcfg, err := p.l3Config()
+		if err != nil {
+			return nil, err
+		}
+		engine, err := l3tun.New(lcfg, ep.Addr, p.Direction == "direct", g.id, g.peers, p.Peer, cfg.SessionConfig.Traffic, cfg.Logf)
+		if err != nil {
+			return nil, err
+		}
+		return &instance{l3: engine, exchange: cfg.SessionConfig.Exchange, profile: p, ports: ports}, nil
+	}
 	pm, e := core.NewPathManager(g.id, g.peers.TLSView(p.Peer), cfg)
 	if e != nil {
 		return nil, e
@@ -150,6 +167,13 @@ func (g *group) prepare(ctx context.Context, p Profile, old *instance) (*instanc
 func (i *instance) start(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	i.cancel = cancel
+	if i.l3 != nil {
+		err := i.l3.Start(ctx)
+		if err != nil {
+			cancel()
+		}
+		return err
+	}
 	p := i.profile
 	opts := forwarder.IngressOptions{Budget: forwarder.NewBudget(ctx, p.MaxConns, p.MaxMbps), PerfProfile: i.manager.SessionConfig().PerfProfile, MSS: p.MSS}
 	for idx, m := range p.Mappings {
@@ -204,7 +228,7 @@ func (g *group) apply(ctx context.Context, f File) error {
 	}
 	for name, old := range g.active {
 		paired, ok := g.peers.GetPeer(old.profile.Peer)
-		if !wanted[name] || !ok || paired.Status == "revoked" {
+		if !wanted[name] || !ok || paired.Status == "revoked" || old.l3 != nil && old.l3.Failed() {
 			old.close()
 			delete(g.active, name)
 			g.logf("[%s] stopped", name)

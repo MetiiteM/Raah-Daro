@@ -216,7 +216,7 @@
       function collect(){
         const value=k=>fields[k].value.trim();
         const n=k=>Number(value(k));
-        const profile={Name:value("Name"),Peer:value("Peer"),Endpoint:value("Endpoint"),Direction:value("Direction"),Preset:value("Preset"),Enabled:fields.Enabled.checked,CarryUDP:fields.CarryUDP.checked,MaxConns:n("MaxConns"),QuotaGB:n("QuotaGB"),MaxMbps:n("MaxMbps"),MSS:n("MSS"),
+        const profile={...p,Name:value("Name"),Peer:value("Peer"),Endpoint:value("Endpoint"),Direction:value("Direction"),Preset:value("Preset"),Enabled:fields.Enabled.checked,CarryUDP:fields.CarryUDP.checked,MaxConns:n("MaxConns"),QuotaGB:n("QuotaGB"),MaxMbps:n("MaxMbps"),MSS:n("MSS"),
           Fine:{Pool:n("Pool"),Buffers:value("Buffers"),FEC:n("FEC"),Brutal:n("Brutal")},
           Mappings:entries.filter(v=>v.row.isConnected).map(v=>({Listen:v.a.value.trim(),Target:v.b.value.trim(),Proxy:v.c.value}))};
         return profile;

@@ -1,5 +1,62 @@
 # Independent tunnel profiles
 
+## Optional Layer 3 profiles
+
+Omitting `mode` preserves the existing Layer 4 mapping behavior. Use `mode: l4` to make it explicit. A Linux `mode: l3` profile creates one nonpersistent point-to-point TUN device for a pair of private IPv4 hosts. Each side needs its own local configuration and a previously paired Ed25519 identity. Use a build containing this feature at both ends.
+
+Example on the dialing node
+
+```yaml
+version: 1
+tunnels:
+  - name: lab
+    mode: l3
+    direction: direct
+    peer_id: REPLACE_WITH_LISTENER_ID
+    endpoint: tcp-tls://192.0.2.10:9443
+    tun_name: rd-lab
+    tun_cidr: 10.42.0.1/30
+    peer_cidr: 10.42.0.2/30
+    mtu: 1400
+```
+
+Example on the listening node
+
+```yaml
+version: 1
+tunnels:
+  - name: lab
+    mode: l3
+    direction: reverse
+    peer_id: REPLACE_WITH_DIALER_ID
+    endpoint: tcp-tls://192.0.2.10:9443
+    tun_name: rd-lab
+    tun_cidr: 10.42.0.2/30
+    peer_cidr: 10.42.0.1/30
+    mtu: 1400
+```
+
+Replace the documentation address with the listener's actual address. The outer endpoint uses TCP with pinned mutual TLS 1.3. Both sides must agree on the inner addresses and MTU. Packet records use ChaCha20-Poly1305 with separate directional keys derived from the authenticated session. A corrupt, repeated, or out-of-order record ends that session. Only packets matching the two exact inner addresses are accepted.
+
+- Choose a unique `tun_name` of 1–15 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit. The engine refuses to attach to an existing interface.
+- `tun_cidr` and `peer_cidr` identify two distinct private IPv4 hosts. The device uses point-to-point host addressing. The prefixes do not export an entire subnet. Choose unused addresses that do not overlap local services or the outer path.
+- `mtu` defaults to 1400. Explicit nonzero values must be 576–9000. Both hosts need access to `/dev/net/tun` and permission to administer the interface in their network namespace. The installer does not elevate the service or modify default routes, forwarding, NAT or firewall rules.
+- Do not mix L3 with port mappings, `carry_udp`, MSS clamping, L4 resource limits or transport tuning. `quota_gb` is supported and counts inner packet bytes. Disabling a profile closes its interface. Use a local operator for privileged profile edits.
+- Non-Linux builds can parse the configuration but refuse to start a TUN device. Use L4 profiles there.
+
+## UDP profile settings
+
+Existing `asymmetric-quic` profiles without the new fields retain their prior behavior. The explicit settings below apply to both direct and reverse profiles with an enrolled peer IPv4 address. The dialing address must match the recorded peer. No source address override is accepted.
+
+| Field | Validation |
+| --- | --- |
+| `wire_profile` | Set to `udp` to opt into these fields. |
+| `mtu` | Zero selects the carrier default. The supported explicit range is 1350–9000. This setting is passed to the carrier configuration. The underlying QUIC initial packet size remains fixed. |
+| `brutal_mbps` | Zero disables fixed pacing. Otherwise use 1–1000000 Mbps. |
+| `fec_group` | Zero disables parity. Otherwise use 2–16. |
+
+Use the profile-level fields for UDP. Do not also specify nonzero pacing or FEC under `fine_tune`. The new fields do not enable a new ICMP transport. The existing transport catalog still has nine entries.
+
 ## Sharing a setup link
 
 ```bash

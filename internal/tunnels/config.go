@@ -25,19 +25,27 @@ type File struct {
 	Tunnels []Profile `yaml:"tunnels"`
 }
 type Profile struct {
-	Name      string    `yaml:"name"`
-	Peer      string    `yaml:"peer_id"`
-	Enabled   *bool     `yaml:"enabled"`
-	Direction string    `yaml:"direction"`
-	Endpoint  string    `yaml:"endpoint"`
-	CarryUDP  bool      `yaml:"carry_udp"`
-	QuotaGB   float64   `yaml:"quota_gb,omitempty" json:"QuotaGB,omitempty"`
-	MaxMbps   float64   `yaml:"max_mbps"`
-	MaxConns  int       `yaml:"max_conns"`
-	MSS       int       `yaml:"tcp_mss_clamp"`
-	Preset    string    `yaml:"preset"`
-	Fine      Tune      `yaml:"fine_tune"`
-	Mappings  []Mapping `yaml:"mappings"`
+	Mode        string    `yaml:"mode,omitempty" json:"Mode,omitempty"`
+	TunName     string    `yaml:"tun_name,omitempty" json:"TunName,omitempty"`
+	TunCIDR     string    `yaml:"tun_cidr,omitempty" json:"TunCIDR,omitempty"`
+	PeerCIDR    string    `yaml:"peer_cidr,omitempty" json:"PeerCIDR,omitempty"`
+	MTU         int       `yaml:"mtu,omitempty" json:"MTU,omitempty"`
+	WireProfile string    `yaml:"wire_profile,omitempty" json:"WireProfile,omitempty"`
+	BrutalMbps  uint64    `yaml:"brutal_mbps,omitempty" json:"BrutalMbps,omitempty"`
+	FECGroup    int       `yaml:"fec_group,omitempty" json:"FECGroup,omitempty"`
+	Name        string    `yaml:"name"`
+	Peer        string    `yaml:"peer_id"`
+	Enabled     *bool     `yaml:"enabled"`
+	Direction   string    `yaml:"direction"`
+	Endpoint    string    `yaml:"endpoint"`
+	CarryUDP    bool      `yaml:"carry_udp"`
+	QuotaGB     float64   `yaml:"quota_gb,omitempty" json:"QuotaGB,omitempty"`
+	MaxMbps     float64   `yaml:"max_mbps"`
+	MaxConns    int       `yaml:"max_conns"`
+	MSS         int       `yaml:"tcp_mss_clamp"`
+	Preset      string    `yaml:"preset"`
+	Fine        Tune      `yaml:"fine_tune"`
+	Mappings    []Mapping `yaml:"mappings"`
 }
 type Mapping struct {
 	Listen string `yaml:"listen"`
@@ -80,6 +88,7 @@ func Parse(data []byte) (File, error) {
 	if d.Decode(new(any)) != io.EOF || f.Tunnels == nil || len(f.Tunnels) > 128 {
 		return File{}, errors.New("expected one tunnels list with at most 128 entries")
 	}
+	devices := map[string]bool{}
 	seen := map[string]bool{}
 	for _, p := range f.Tunnels {
 		name := strings.ToLower(p.Name)
@@ -87,6 +96,12 @@ func Parse(data []byte) (File, error) {
 			return File{}, fmt.Errorf("invalid or duplicate tunnel name %q", name)
 		}
 		seen[name] = true
+		if p.Mode == "l3" && (p.Enabled == nil || *p.Enabled) {
+			if devices[p.TunName] {
+				return File{}, errors.New("duplicate TUN device")
+			}
+			devices[p.TunName] = true
+		}
 		if _, _, e := p.config(); e != nil {
 			return File{}, fmt.Errorf("tunnel %q: %w", p.Name, e)
 		}
@@ -197,5 +212,8 @@ func (p Profile) config() (core.ManagerConfig, transport.Endpoint, error) {
 	c.SessionConfig.PerfProfile = c.PerfProfile
 	c.UDPFECGroup = t.FEC
 	c.QUICBrutalMbps = t.Brutal
+	if err := p.configureMode(&c, ep); err != nil {
+		return c, ep, err
+	}
 	return c, ep, nil
 }

@@ -29,4 +29,7 @@ func (t *Traffic) take(n int) int {
 	t.used += uint64(n)
 	return n
 }
-func (t *Traffic) refund(n int) { t.mu.Lock(); t.used -= uint64(n); t.mu.Unlock() }
+
+// ChargePacket reserves an entire packet or accounts the remaining allowance and stops.
+func (t *Traffic) ChargePacket(n int) bool { return t == nil || n > 0 && t.take(n) == n }
+func (t *Traffic) refund(n int)            { t.mu.Lock(); t.used -= uint64(n); t.mu.Unlock() }

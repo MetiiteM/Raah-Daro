@@ -31,6 +31,7 @@ type Profile struct {
 	Direction string    `yaml:"direction"`
 	Endpoint  string    `yaml:"endpoint"`
 	CarryUDP  bool      `yaml:"carry_udp"`
+	QuotaGB   float64   `yaml:"quota_gb,omitempty" json:"QuotaGB,omitempty"`
 	MaxMbps   float64   `yaml:"max_mbps"`
 	MaxConns  int       `yaml:"max_conns"`
 	MSS       int       `yaml:"tcp_mss_clamp"`
@@ -134,6 +135,9 @@ func (p Profile) config() (core.ManagerConfig, transport.Endpoint, error) {
 	if e := address(ep.Addr, p.Direction == "reverse"); e != nil {
 		return c, ep, e
 	}
+	if math.IsNaN(p.QuotaGB) || p.QuotaGB < 0 || p.QuotaGB > 1e10 {
+		return fail("invalid quota_gb")
+	}
 	if math.IsNaN(p.MaxMbps) || p.MaxMbps < 0 || p.MaxMbps > 1000000 || p.MaxMbps > 0 && p.MaxMbps < 0.01 || p.MaxConns < 0 || p.MaxConns > 1000000 || p.MSS != 0 && (p.MSS < 536 || p.MSS > 65495) {
 		return fail("invalid max_mbps, max_conns or tcp_mss_clamp")
 	}
@@ -144,8 +148,13 @@ func (p Profile) config() (core.ManagerConfig, transport.Endpoint, error) {
 		if e := address(m.Listen, true); e != nil {
 			return c, ep, e
 		}
-		if e := address(m.Target, false); e != nil {
+		if e := forwarder.ValidateBackends(m.Target); e != nil {
 			return c, ep, e
+		}
+		for _, addr := range strings.Split(m.Target, "|") {
+			if e := address(addr, false); e != nil {
+				return c, ep, e
+			}
 		}
 		if _, e := forwarder.NormalizeProxyProtocol(m.Proxy); e != nil {
 			return c, ep, e

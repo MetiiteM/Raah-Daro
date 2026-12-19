@@ -273,7 +273,7 @@ func checkPeersAndMappings(dataDir string) CheckResult {
 				Summary: fmt.Sprintf("mapping rule %s has invalid listen address %q: %v", r.ID, r.ListenAddr, err),
 			}
 		}
-		if _, _, err := net.SplitHostPort(r.TargetAddr); err != nil {
+		if err := forwarder.ValidateBackends(r.TargetAddr); err != nil {
 			return CheckResult{
 				Name:    "stores_integrity",
 				Status:  StatusFail,

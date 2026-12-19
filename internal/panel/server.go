@@ -602,6 +602,13 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/speedtest/ping", s.handleSpeedtestPing)
 	mux.HandleFunc("/api/v1/speedtest/download", s.handleSpeedtestDownload)
 	mux.HandleFunc("/api/v1/speedtest/upload", s.handleSpeedtestUpload)
+	mux.HandleFunc("/api/v1/tunnels/quota", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			s.handleReadOnlyAPI(s.profileQuotas)(w, r)
+			return
+		}
+		s.handleControlAPI(s.setProfileQuota)(w, r)
+	})
 	mux.HandleFunc("/api/v1/managed", s.handleControlAPI(s.handleManaged))
 	mux.HandleFunc("/api/v1/linktest", s.handleControlAPI(s.handleControlLinktest))
 	mux.HandleFunc("/api/v1/linktest/start", s.handleControlAPI(s.handleControlLinktestStart))

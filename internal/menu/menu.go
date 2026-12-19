@@ -257,6 +257,8 @@ func (m *Menu) Run(ctx context.Context) error {
 			}
 
 			m.renderGroupHeading("Tunnel & Diagnostics")
+			m.renderMenuItem("x", "Setup links", "export · apply")
+			m.renderMenuItem("y", "Local proxy", "SOCKS5 · HTTP CONNECT")
 			m.renderMenuItem("m", "Profiles & maintenance", "add · toggle · test · update · logs")
 			m.renderMenuItem("t", "Link Test (All Protocols)", "bidirectional Iran <-> Kharej benchmark")
 			m.renderMenuItem("1", "Identity & Pairing", "init · pair · peers")
@@ -286,7 +288,7 @@ func (m *Menu) Run(ctx context.Context) error {
 				m.println()
 			}
 
-			choice, err = m.promptLine("Select option [w, t, m, 0-9] (Enter to refresh)", "")
+			choice, err = m.promptLine("Select option [w, t, m, x, y, 0-9] (Enter to refresh)", "")
 			if err != nil {
 				if errors.Is(err, io.EOF) {
 					return nil
@@ -305,6 +307,11 @@ func (m *Menu) Run(ctx context.Context) error {
 			continue
 		case "w", "wizard":
 			exitEOF = m.runGuidedFirstRunWizard(ctx)
+		case "x", "y":
+			if e := m.operator(ctx, choice); e != nil {
+				m.errMsg(e.Error())
+			}
+			m.pause()
 		case "m":
 			exitEOF = m.profiles(ctx)
 			if !exitEOF && ctx.Err() == nil {

@@ -67,6 +67,19 @@ sudo bash install.sh --offline ./raah-daro-linux-amd64
 
 See the [operator guide](docs/GUIDE.md) for updates, rollback, and removal, or browse the [documentation](docs/).
 
+## Operator tools
+
+| Task | Command |
+| --- | --- |
+| Export a checksummed profile | `rd link export --tunnel office` |
+| Import a trusted profile | `rd link apply 'rd://PAYLOAD'` |
+| Start a local SOCKS5 listener | `rd proxy enable socks5 127.0.0.1:1080` |
+| Inspect or stop the listener | `rd proxy status` or `rd proxy disable` |
+
+The local proxy also supports HTTP CONNECT and optional credentials. Linux link tests report IPv4 path MTU and a recommended TCP MSS. Each profile can set a cumulative `quota_gb` and distribute connections across healthy TCP backends using `|` in the target.
+
+See [setup links, quota controls, backend pools and diagnostics](docs/TUNNELS.md) for configuration examples and limits. These features require a build from this branch on the participating nodes.
+
 ## Building from source
 
 Use Go 1.26 or later, GNU Make, and the checked-in vendor directory. The release workflow uses Go 1.27.4. Race tests require a C compiler on Linux.

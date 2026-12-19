@@ -97,6 +97,7 @@
         sw.setAttribute("role","switch");sw.setAttribute("aria-checked",String(row.state!=="OFF"));sw.setAttribute("aria-label",row.name);
         tools.append(sw);
       }
+      tools.append(profileQuota(row));
       item.appendChild(top);
       const info = el("div",{class:"profile-info"});
       info.appendChild(cell(label("Sent / received","حجم ارسال / دریافت"),fmtBytes(row.tx)+" / "+fmtBytes(row.rx)));

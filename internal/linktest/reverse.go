@@ -64,7 +64,7 @@ func (s *Server) reverseRequest(c *tls.Conn, r io.Reader, n int) {
 	ctx, cancel := context.WithTimeout(s.life, 5*time.Minute)
 	defer cancel()
 	go func() { var b [1]byte; _, _ = c.Read(b[:]); cancel() }()
-	cfg := RunConfig{TargetHost: peer, Token: q.Ticket, Mode: q.Mode, BasePort: q.Port, Protocols: []string{q.Protocol}, ProtocolPorts: map[string]int{q.Protocol: q.Port}, PingCount: q.Pings, PayloadBytes: q.Bytes, StreamCount: q.Streams, EchoInterval: q.Interval, Timeout: q.Timeout, SpeedDuration: q.Speed, MinSpeedDuration: q.Minimum}
+	cfg := RunConfig{skipMTU: true, TargetHost: peer, Token: q.Ticket, Mode: q.Mode, BasePort: q.Port, Protocols: []string{q.Protocol}, ProtocolPorts: map[string]int{q.Protocol: q.Port}, PingCount: q.Pings, PayloadBytes: q.Bytes, StreamCount: q.Streams, EchoInterval: q.Interval, Timeout: q.Timeout, SpeedDuration: q.Speed, MinSpeedDuration: q.Minimum}
 	_, err = RunWithProgress(ctx, cfg, func(rep Report) {
 		if len(rep.Results) != 1 {
 			return
@@ -224,6 +224,7 @@ func runMatrix(ctx context.Context, cfg RunConfig, onUpdate func(Report)) (Repor
 				rep.Phase = s.Phase
 			}
 			rep.PathMTU = s.PathMTU
+			rep.RecommendedMSS = s.RecommendedMSS
 			for i, r := range s.Results {
 				r.Recommended = false
 				rep.Results[2*i] = r
@@ -233,6 +234,10 @@ func runMatrix(ctx context.Context, cfg RunConfig, onUpdate func(Report)) (Repor
 		if err != nil {
 			return Report{}, err
 		}
+	}
+	if !both {
+		rep.PathMTU = probePathMTU(ctx, cfg)
+		rep.RecommendedMSS = recommendedMSS(rep.PathMTU)
 	}
 	rep.Phase = "REVERSE"
 	for i, r := range rep.Results {

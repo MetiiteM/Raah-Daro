@@ -1,5 +1,20 @@
   // Management stays outside the periodically re-rendered telemetry tree.
   function managedText(en, fa) { return state.lang === "en" ? en : fa; }
+  function profileQuota(row) {
+    const limit=Number(row.quota_gb||0), used=Number(row.used_bytes||0)/1e9;
+    const pct=limit?Math.min(100,100*used/limit):0;
+    const reached=limit>0&&(row.limit_reached||pct>=100);
+    const title=reached?managedText("Limit reached","سقف مصرف پر شد"):managedText("Traffic","ترافیک");
+    const value=used.toLocaleString("en",{maximumFractionDigits:3})+" / "+(limit?limit+" GB":"∞ GB");
+    const box=el("div",{class:"rd-quota",dir:"ltr"});
+    box.append(el("span",{text:title+" · "+value}));
+    if(limit){
+      const bar=el("progress",{max:"100",value:String(pct),"aria-label":title+" "+value});
+      bar.dataset.level=pct>=90?"red":pct>=70?"amber":"normal";
+      box.append(bar);
+    }
+    return box;
+  }
   function managedButton(id, name, handler, primary) {
     const b = el("button",{id,type:"button",class:"btn"+(primary?" btn-primary":""),text:name});
     b.addEventListener("click",handler);
@@ -97,6 +112,7 @@
         const line=el("div",{class:"mg-row"});
         line.append(el("div",null,el("strong",{text:p.Name}),el("small",{dir:"ltr",class:"mg-endpoint",text:p.Direction+" · "+p.Endpoint})),
           el("bdi",{text:live?live.state:"—"}));
+        line.firstChild.append(profileQuota({...live,quota_gb:p.QuotaGB||0}));
         if(view.writable){
           line.append(managedButton(null,txt("Edit","ویرایش"),ev=>editor(view,node,p,ev.currentTarget)),
             managedButton(null,p.Enabled===false?txt("Start","روشن"):txt("Stop","خاموش"),ev=>{
@@ -153,7 +169,7 @@
         if(options) for(const value of options)n.add(new Option(value,value));
         n.required=required;
         if(v!=null)n.value=v;
-        if(!required&&!options){n.type="number";n.min="0";n.step=key==="MaxMbps"?"any":"1";}
+        if(!required&&!options){n.type="number";n.min="0";n.step=["QuotaGB","MaxMbps"].includes(key)?"any":"1";}
         root.append(el("label",null,el("span",{text:title}),n));
         fields[key]=n;
         return n;
@@ -165,6 +181,7 @@
       field(form,"Endpoint",txt("Endpoint","نشانی اتصال"),p.Endpoint,null,true).placeholder="tcp-tls://IP:port";
       field(form,"Preset",txt("Preset","پروفایل عملکرد"),p.Preset||"balance",["balance","turbo","aggressive","throughput"]);
       field(form,"MaxConns",txt("Connection cap","سقف اتصال"),p.MaxConns||0);
+      field(form,"QuotaGB",txt("Traffic quota · GB (0 = unlimited)","سهمیهٔ گیگابایت (۰ نامحدود)"),p.QuotaGB||0);
       field(form,"MaxMbps",txt("Speed cap · Mbps","سقف سرعت · Mbps"),p.MaxMbps||0);
       field(form,"MSS","TCP MSS",p.MSS||0);
       const flags=el("div",{class:"mg-full mg-flags"});
@@ -199,7 +216,7 @@
       function collect(){
         const value=k=>fields[k].value.trim();
         const n=k=>Number(value(k));
-        const profile={Name:value("Name"),Peer:value("Peer"),Endpoint:value("Endpoint"),Direction:value("Direction"),Preset:value("Preset"),Enabled:fields.Enabled.checked,CarryUDP:fields.CarryUDP.checked,MaxConns:n("MaxConns"),MaxMbps:n("MaxMbps"),MSS:n("MSS"),
+        const profile={Name:value("Name"),Peer:value("Peer"),Endpoint:value("Endpoint"),Direction:value("Direction"),Preset:value("Preset"),Enabled:fields.Enabled.checked,CarryUDP:fields.CarryUDP.checked,MaxConns:n("MaxConns"),QuotaGB:n("QuotaGB"),MaxMbps:n("MaxMbps"),MSS:n("MSS"),
           Fine:{Pool:n("Pool"),Buffers:value("Buffers"),FEC:n("FEC"),Brutal:n("Brutal")},
           Mappings:entries.filter(v=>v.row.isConnected).map(v=>({Listen:v.a.value.trim(),Target:v.b.value.trim(),Proxy:v.c.value}))};
         return profile;
@@ -245,7 +262,7 @@
       extras.append(el("small",{text:txt("DNS forwarding only · DNSTT is unavailable","فقط انتقال درخواست DNS · پروتکل DNSTT در دسترس نیست")}));
       form.prepend(bar);form.append(extras,hint,summary);
       const group=(...names)=>names.map(n=>fields[n].closest("label"));
-      const parts=[[...group("Name","Peer","Role"),extras,hint],group("Direction"),group("Protocol"),[...group("Endpoint"),mappings,form.querySelector("#mg-add")],[...group("Preset","MaxConns","MaxMbps","MSS"),advanced,flags],[summary]];
+      const parts=[[...group("Name","Peer","Role"),extras,hint],group("Direction"),group("Protocol"),[...group("Endpoint"),mappings,form.querySelector("#mg-add")],[...group("Preset","MaxConns","MaxMbps","QuotaGB","MSS"),advanced,flags],[summary]];
       const prev=managedButton("mg-prev",txt("Back","قبلی"),()=>show(step-1));
       const next=managedButton("mg-next",txt("Next","بعدی"),()=>form.requestSubmit(),true);
       function review(){
@@ -256,7 +273,7 @@
         refresh();
         summary.append(el("strong",{text:q.Name+" · "+q.Direction+" · "+q.Preset}),
           el("bdi",{text:q.Endpoint+" · "+(q.Enabled?"ON":"OFF")}),
-          el("small",{text:txt("Peer","همتا")+" · "+q.Peer}),
+          profileQuota({quota_gb:q.QuotaGB}),el("small",{text:txt("Peer","همتا")+" · "+q.Peer}),
           ...q.Mappings.map(m=>el("bdi",{dir:"ltr",text:m.Listen+" → "+m.Target+" · "+m.Proxy})),
           el("small",{text:txt("Private configuration. Peer imports disabled with opposite direction. Verify bind addresses and ports.","تنظیمات خصوصی است. سمت مقابل با جهت مکمل و حالت خاموش وارد می‌شود. نشانی و پورت‌ها را بررسی کنید.")}),
           link,managedButton("mg-copy",txt("Copy setup link","کپی لینک راه‌اندازی"),async ev=>{

@@ -40,6 +40,7 @@ const (
 // TCP-TLS-Chrome, H2-TLS, WSS-TLS, Split-HTTP, WS-Plain, QUIC, UDP-Obfs, Asymmetric-QUIC)
 // on the Kharej side so the Iran side can benchmark every transport bidirectionally.
 type Server struct {
+	mtuPC         net.PacketConn
 	wgPC          net.PacketConn
 	life          context.Context
 	reverseSlot   chan struct{}
@@ -304,6 +305,7 @@ func StartServer(rawCfg ServerConfig) (*Server, error) {
 		go s.serveQUIC(ctx, s.asymLn)
 	}
 
+	s.startMTU()
 	return s, nil
 }
 
@@ -404,6 +406,9 @@ func (s *Server) AsymNote() string {
 func (s *Server) Close() error {
 	s.stopOnce.Do(func() {
 		s.cancel()
+		if s.mtuPC != nil {
+			s.mtuPC.Close()
+		}
 		for _, ln := range s.tcpLns {
 			if ln != nil {
 				_ = ln.Close()

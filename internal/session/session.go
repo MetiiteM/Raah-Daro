@@ -21,6 +21,7 @@ import (
 
 // Config tunes session handshake, heartbeat, health monitoring, and dead-peer detection timeouts.
 type Config struct {
+	Traffic             *Traffic
 	Exchange            *control.Exchange
 	EnableTCPResume     bool
 	Carrier             string
@@ -864,10 +865,24 @@ type trackedDataConn struct {
 }
 
 func (c *trackedDataConn) Write(p []byte) (int, error) {
+	want := len(p)
+	meter := c.sess.cfg.Traffic
+	if meter != nil && want > 0 {
+		p = p[:meter.take(want)]
+		if len(p) == 0 {
+			return 0, errLimit
+		}
+	}
 	nLen := int64(len(p))
 	c.sess.inFlightWriteBytes.Add(nLen)
 	n, err := c.Conn.Write(p)
 	c.sess.inFlightWriteBytes.Add(-nLen)
+	if meter != nil && n < len(p) {
+		meter.refund(len(p) - n)
+	}
+	if n < want && err == nil {
+		err = errLimit
+	}
 	if n > 0 {
 		c.sess.dataConfirmedDelta.Add(uint64(n))
 	}
@@ -876,6 +891,11 @@ func (c *trackedDataConn) Write(p []byte) (int, error) {
 
 func (c *trackedDataConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
+	if meter := c.sess.cfg.Traffic; meter != nil && n > 0 {
+		if taken := meter.take(n); taken < n {
+			n, err = taken, errLimit
+		}
+	}
 	if n > 0 {
 		c.sess.dataConfirmedDelta.Add(uint64(n))
 	}

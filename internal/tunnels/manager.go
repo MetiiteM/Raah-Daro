@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"raah-daro/internal/control"
 	"reflect"
 	"time"
@@ -131,6 +132,13 @@ func (g *group) prepare(ctx context.Context, p Profile, old *instance) (*instanc
 		return nil, e
 	}
 	cfg.Logf = func(format string, a ...any) { g.logf("[%s] %s", p.Name, fmt.Sprintf(format, a...)) }
+	v, err := g.monitor.counter(p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if v != nil {
+		cfg.SessionConfig.Traffic = v.meter
+	}
 	cfg.SessionConfig.Exchange = &control.Exchange{}
 	pm, e := core.NewPathManager(g.id, g.peers.TLSView(p.Peer), cfg)
 	if e != nil {
@@ -178,6 +186,21 @@ func (g *group) apply(ctx context.Context, f File) error {
 	wanted := map[string]bool{}
 	for _, p := range f.Tunnels {
 		wanted[p.Name] = p.Enabled == nil || *p.Enabled
+		v, e := g.monitor.counter(p.Name)
+		if e != nil {
+			wanted[p.Name] = false
+			g.logf("[%s] quota: %v", p.Name, e)
+			continue
+		}
+		if v != nil {
+			v.meter.SetLimit(p.limit())
+			if p.limit() > 0 && v.meter.Used() >= p.limit() {
+				wanted[p.Name] = false
+			}
+			if old := g.active[p.Name]; old != nil {
+				old.profile.QuotaGB = p.QuotaGB
+			}
+		}
 	}
 	for name, old := range g.active {
 		paired, ok := g.peers.GetPeer(old.profile.Peer)
@@ -226,12 +249,16 @@ func (g *group) apply(ctx context.Context, f File) error {
 // Explicitly saving tunnels: [] stops all named profiles.
 func Watch(ctx context.Context, monitor *Monitor, path string, id *identity.Identity, peers *peer.Store, logf func(string, ...any)) {
 	g := group{monitor, id, peers, map[string]*instance{}, logf}
-	tick := time.NewTicker(5 * time.Second)
+	tick := time.NewTicker(750 * time.Millisecond)
 	defer tick.Stop()
 	g.watch(ctx, path, tick.C)
 }
 
 func (g *group) watch(ctx context.Context, path string, ticks <-chan time.Time) {
+	if g.monitor != nil {
+		g.monitor.quotaDir = filepath.Dir(path)
+	}
+	defer g.flushUsage()
 	defer func() {
 		for _, i := range g.active {
 			i.close()
@@ -271,6 +298,7 @@ func (g *group) watch(ctx context.Context, path string, ticks <-chan time.Time) 
 			case <-ctx.Done():
 				return
 			case <-meter.C:
+				g.flushUsage()
 				g.sample(current, time.Now().UTC())
 			case <-ticks:
 				break wait

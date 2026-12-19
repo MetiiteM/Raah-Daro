@@ -166,6 +166,7 @@ type ServerConfig struct {
 
 // RunConfig configures the Iran-side bidirectional multi-protocol linktest runner.
 type RunConfig struct {
+	skipMTU          bool
 	Direction        string                      `json:"direction,omitempty"`
 	ReverseBind      string                      `json:"reverse_bind,omitempty"`
 	ReverseHost      string                      `json:"reverse_host,omitempty"`
@@ -335,7 +336,8 @@ type Report struct {
 	StartedAt            time.Time        `json:"started_at"`
 	DurationMs           int64            `json:"duration_ms"`
 	TargetHost           string           `json:"target_host"`
-	PathMTU              int              `json:"path_mtu,omitempty"`
+	PathMTU              int              `json:"path_mtu"`
+	RecommendedMSS       int              `json:"recommended_mss"`
 	Recommended          string           `json:"recommended,omitempty"`
 	RecommendedNote      string           `json:"recommended_note,omitempty"`
 	BestSettings         *BestSettings    `json:"best_settings,omitempty"`

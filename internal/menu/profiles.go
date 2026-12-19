@@ -16,6 +16,9 @@ func (m *Menu) bundlePassword() (string, error) {
 	if v := os.Getenv(backup.EnvBackupPassphrase); v != "" {
 		return v, nil
 	}
+	return m.secretLine("Archive passphrase")
+}
+func (m *Menu) secretLine(label string) (string, error) {
 	if f, e := os.Stdin.Stat(); m.opts.In == os.Stdin && e == nil && f.Mode()&os.ModeCharDevice != 0 {
 		set := func(mode string) error { c := exec.Command("stty", mode); c.Stdin = os.Stdin; return c.Run() }
 		if set("-echo") != nil {
@@ -25,7 +28,7 @@ func (m *Menu) bundlePassword() (string, error) {
 		defer set("echo")
 		defer m.println()
 	}
-	return m.promptLine("Archive passphrase", "")
+	return m.promptLine(label, "")
 }
 func (m *Menu) profiles(ctx context.Context) bool {
 	m.renderActionBanner("Tunnel profiles", "independent settings")

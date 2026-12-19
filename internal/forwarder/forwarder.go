@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -174,7 +175,7 @@ func validateRuleOptions(opts AddRuleOptions) (proto string, proxyProto string, 
 	if _, _, err := net.SplitHostPort(opts.ListenAddr); err != nil {
 		return "", "", fmt.Errorf("invalid listen address %q (for IPv6 use [addr]:port): %w", opts.ListenAddr, err)
 	}
-	if _, _, err := net.SplitHostPort(opts.TargetAddr); err != nil {
+	if err := ValidateBackends(opts.TargetAddr); err != nil {
 		return "", "", fmt.Errorf("invalid target address %q (for IPv6 use [addr]:port): %w", opts.TargetAddr, err)
 	}
 	if opts.QuotaBytes < 0 {
@@ -593,6 +594,10 @@ func ServeEgress(ctx context.Context, sess *session.Session, onError func(error)
 // that share the same daemon registry.
 func ServeEgressWithResume(ctx context.Context, sess *session.Session, registry *ResumeRegistry, onError func(error)) {
 	profile := sess.PerfProfile()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pool := &backendPool{}
+	go pool.poll(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -613,7 +618,7 @@ func ServeEgressWithResume(ctx context.Context, sess *session.Session, registry 
 			_ = stream.Close()
 			continue
 		}
-		go func() { defer release(); handleEgress(stream, profile, registry) }()
+		go func() { defer release(); handleEgress(ctx, pool, stream, profile, registry) }()
 	}
 }
 
@@ -622,10 +627,10 @@ func handleEgressStream(stream net.Conn) {
 }
 
 func handleEgressStreamWithProfile(stream net.Conn, profile perf.Profile) {
-	handleEgress(stream, profile, nil)
+	handleEgress(context.Background(), &backendPool{}, stream, profile, nil)
 }
 
-func handleEgress(stream net.Conn, profile perf.Profile, registry *ResumeRegistry) {
+func handleEgress(ctx context.Context, pool *backendPool, stream net.Conn, profile perf.Profile, registry *ResumeRegistry) {
 	_ = stream.SetDeadline(time.Now().Add(10 * time.Second))
 	hdr, err := ReadHeader(stream)
 	if err != nil {
@@ -654,6 +659,13 @@ func handleEgress(stream net.Conn, profile perf.Profile, registry *ResumeRegistr
 	}
 
 	if proto == ProtoUDP {
+		if strings.Contains(hdr.TargetAddr, "|") {
+			if ValidateBackends(hdr.TargetAddr) != nil {
+				stream.Close()
+				return
+			}
+			hdr.TargetAddr = pool.order(hdr.TargetAddr)[0]
+		}
 		handleUDPEgressStream(stream, hdr)
 		return
 	}
@@ -665,7 +677,7 @@ func handleEgress(stream net.Conn, profile perf.Profile, registry *ResumeRegistr
 		return
 	}
 
-	targetConn, err := net.DialTimeout("tcp", hdr.TargetAddr, 10*time.Second)
+	targetConn, err := pool.dial(ctx, hdr.TargetAddr)
 	if err != nil {
 		_ = WriteAck(stream, err.Error())
 		_ = stream.Close()

@@ -50,6 +50,9 @@ func RenderLiveTable(rep Report) string {
 		rep.TargetHost, testReportLabel(rep), rep.Phase, rep.ProgressPct, rep.FinishedCount, len(rep.Results))
 	fmt.Fprintf(&b, "  %-17s %-7s %-12s %-7s %-13s %9s %9s\n",
 		"PROTOCOL", "DIR", "PHASE", "ECHOES", "PROGRESS", "UP(Mbps)", "DN(Mbps)")
+	if rep.PathMTU > 0 {
+		fmt.Fprintf(&b, "Path MTU %d · Recommended MSS %d\n", rep.PathMTU, rep.RecommendedMSS)
+	}
 	for _, row := range rep.Results {
 		echoes := fmt.Sprintf("%d/%d", row.EchoesDone, row.EchoesTotal)
 		bar := fmt.Sprintf("%s %3d%%", progressBar(row.ProgressPct, 7), row.ProgressPct)
@@ -62,6 +65,11 @@ func RenderLiveTable(rep Report) string {
 // RenderTable formats a completed Report including the independent transfer outcomes.
 func RenderTable(rep Report) string {
 	var b strings.Builder
+	if rep.PathMTU > 0 {
+		fmt.Fprintf(&b, "Path MTU %d · Recommended MSS %d\n", rep.PathMTU, rep.RecommendedMSS)
+	} else {
+		b.WriteString("Path MTU / MSS: unavailable\n")
+	}
 	fmt.Fprintf(&b, "Bidirectional Link Test -> %s (%s, %s, %d ms)\n\n",
 		rep.TargetHost, testReportLabel(rep), rep.Phase, rep.DurationMs)
 	fmt.Fprintf(&b, "  %-17s %-7s %-10s %-9s %7s %7s %6s %9s %9s %6s\n",
@@ -114,7 +122,7 @@ func RenderTable(rep Report) string {
 		fmt.Fprintf(&b, "  Throughput    : avg ↓ %.1f / ↑ %.1f Mbps (peak ↓ %.1f / ↑ %.1f Mbps)\n",
 			bs.SustainedDownMbps, bs.SustainedUpMbps, bs.PeakDownMbps, bs.PeakUpMbps)
 		fmt.Fprintf(&b, "  Perf Profile  : %s\n", bs.PerfProfile)
-		fmt.Fprintf(&b, "  Path MTU      : %d (suggested MSS clamp: %d)\n", bs.PathMTU, bs.SuggestedMSSClamp)
+
 		fmt.Fprintf(&b, "  Keepalive     : %ds   |   Heartbeat: %ds\n", bs.KeepaliveSec, bs.HeartbeatSec)
 		fmt.Fprintf(&b, "  FEC Hint      : %s\n", bs.FECHint)
 	}

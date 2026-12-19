@@ -1314,6 +1314,7 @@ func (pm *PathManager) runConnector(ctx context.Context, connKey, targetAddr str
 			return
 		}
 
+		polCh := pm.currentPolicyCh()
 		candidates := pm.connectorCandidates(connKey, targetAddr)
 		eligible := pm.filterEligibleTargets(candidates)
 		if len(eligible) == 0 {
@@ -1322,7 +1323,6 @@ func (pm *PathManager) runConnector(ctx context.Context, connKey, targetAddr str
 				st.ActivePathID = ""
 				st.NextRetryAt = nil
 			})
-			polCh := pm.currentPolicyCh()
 			waitT := time.NewTimer(1 * time.Second)
 			select {
 			case <-polCh:
@@ -1415,10 +1415,14 @@ func (pm *PathManager) runConnector(ctx context.Context, connKey, targetAddr str
 
 		healthyTimer := time.NewTimer(pm.cfg.HealthyResetAfter)
 		var closeReason string
-		polCh := pm.currentPolicyCh()
+		polCh = pm.currentPolicyCh()
+		if len(pm.filterEligibleTargets([]string{dialedTarget})) == 0 {
+			closeReason = "disabled by owner policy"
+			_ = sess.CloseWithReason(closeReason)
+		}
 
 	waitLoop:
-		for {
+		for closeReason == "" {
 			select {
 			case <-healthyTimer.C:
 				if st := sess.PathInfo().State; st == session.PathStateUp || st == session.PathStateDegraded {
@@ -1431,12 +1435,12 @@ func (pm *PathManager) runConnector(ctx context.Context, connKey, targetAddr str
 					healthyTimer.Reset(pm.cfg.HealthyResetAfter)
 				}
 			case <-polCh:
+				polCh = pm.currentPolicyCh()
 				if len(pm.filterEligibleTargets([]string{dialedTarget})) == 0 {
 					closeReason = "disabled by owner policy"
 					_ = sess.CloseWithReason(closeReason)
 					break waitLoop
 				}
-				polCh = pm.currentPolicyCh()
 			case <-sess.Done():
 				closeReason = sess.PathInfo().CloseReason
 				break waitLoop

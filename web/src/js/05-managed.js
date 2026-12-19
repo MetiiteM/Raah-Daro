@@ -7,7 +7,7 @@
     const title=reached?managedText("Limit reached","سقف مصرف پر شد"):managedText("Traffic","ترافیک");
     const value=used.toLocaleString("en",{maximumFractionDigits:3})+" / "+(limit?limit+" GB":"∞ GB");
     const box=el("div",{class:"rd-quota",dir:"ltr"});
-    box.append(el("span",{text:title+" · "+value}));
+    box.append(el("span",null,el("bdi",{text:title})," · ",el("bdi",{dir:"ltr",text:value})));
     if(limit){
       const bar=el("progress",{max:"100",value:String(pct),"aria-label":title+" "+value});
       bar.dataset.level=pct>=90?"red":pct>=70?"amber":"normal";

@@ -2396,7 +2396,7 @@ const reached=limit>0&&(row.limit_reached||pct>=100);
 const title=reached?managedText("Limit reached","سقف مصرف پر شد"):managedText("Traffic","ترافیک");
 const value=used.toLocaleString("en",{maximumFractionDigits:3})+" / "+(limit?limit+" GB":"∞ GB");
 const box=el("div",{class:"rd-quota",dir:"ltr"});
-box.append(el("span",{text:title+" · "+value}));
+box.append(el("span",null,el("bdi",{text:title})," · ",el("bdi",{dir:"ltr",text:value})));
 if(limit){
 const bar=el("progress",{max:"100",value:String(pct),"aria-label":title+" "+value});
 bar.dataset.level=pct>=90?"red":pct>=70?"amber":"normal";
@@ -2749,7 +2749,7 @@ box.hidden = !rows.length;
 if (box.hidden) return;
 const fa = state.lang !== "en";
 const label = (en, persian) => fa ? persian : en;
-const states = {UP:"متصل", WAITING:"در انتظار", RECOVERING:"بازیابی", DEGRADED:"افت کیفیت", ONE_WAY:"قطع یک‌طرفه", STALLED:"توقف انتقال", ERROR:"خطا", OFF:"خاموش", DOWN:"قطع"};
+const states = {LIMIT_REACHED:"سقف مصرف پر شد", UP:"متصل", WAITING:"در انتظار", RECOVERING:"بازیابی", DEGRADED:"افت کیفیت", ONE_WAY:"قطع یک‌طرفه", STALLED:"توقف انتقال", ERROR:"خطا", OFF:"خاموش", DOWN:"قطع"};
 const short=id=>id?String(id).slice(0,10):"—";
 const peers=[...new Set(rows.map(r=>r.peer_id).filter(Boolean))];
 const active=rows.filter(r=>r.paths>0&&["UP","DEGRADED"].includes(r.state)&&!(Date.now()-Date.parse(r.observed)>20000));

@@ -245,11 +245,13 @@ func (g *group) apply(ctx context.Context, f File) error {
 	return errors.Join(errs...)
 }
 
+const profileInterval = 750 * time.Millisecond
+
 // Watch retains the last valid configuration on read/parse errors.
 // Explicitly saving tunnels: [] stops all named profiles.
 func Watch(ctx context.Context, monitor *Monitor, path string, id *identity.Identity, peers *peer.Store, logf func(string, ...any)) {
 	g := group{monitor, id, peers, map[string]*instance{}, logf}
-	tick := time.NewTicker(750 * time.Millisecond)
+	tick := time.NewTicker(profileInterval)
 	defer tick.Stop()
 	g.watch(ctx, path, tick.C)
 }

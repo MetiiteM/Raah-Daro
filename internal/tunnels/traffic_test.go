@@ -25,7 +25,7 @@ func TestQuotaResume(t *testing.T) {
 	p := Profile{Name: "sample", Endpoint: addr, Peer: b.id.NodeID, Direction: "reverse", QuotaGB: 1}
 	must(t, EditProfile(path, "empty", "", p, func(Profile) error { return nil }))
 	must(t, os.WriteFile(filepath.Join(dir, "sample.quota.json"), []byte(`{"used_bytes":1000000000}`), 0600))
-	ticks := time.NewTicker(200 * time.Millisecond)
+	ticks := time.NewTicker(profileInterval)
 	defer ticks.Stop()
 	done := make(chan struct{})
 	go func() { defer close(done); a.watch(ctx, path, ticks.C) }()
@@ -44,9 +44,15 @@ func TestQuotaResume(t *testing.T) {
 	wait(true)
 	_, rev, _, e := ReadProfiles(path)
 	must(t, e)
+	start := time.Now()
 	p.QuotaGB = 2
 	must(t, EditProfile(path, rev, p.Name, p, func(Profile) error { return nil }))
 	wait(false)
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		t.Fatal(elapsed)
+	} else {
+		t.Logf("quota resume after %v", elapsed)
+	}
 }
 func TestCounterRestart(t *testing.T) {
 	m := Monitor{quotaDir: t.TempDir()}

@@ -178,6 +178,86 @@ func (m *Menu) loadEffectivePanelView() (snap panel.PanelConfigFile, envMap map[
 	return snap, envMap, listenAddr, basePath, tlsMode, controlsEnabled
 }
 
+func (m *Menu) ensurePanelSystemdUnit() error {
+	unitName := strings.TrimSpace(m.opts.PanelServiceName)
+	if unitName == "" || strings.ContainsAny(unitName, `/\`) {
+		return nil
+	}
+	if !strings.HasSuffix(unitName, ".service") {
+		unitName += ".service"
+	}
+	unitPath := filepath.Join("/etc/systemd/system", unitName)
+	if _, err := os.Stat(unitPath); err == nil {
+		return nil
+	}
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	binPath, err := os.Executable()
+	if err != nil || strings.TrimSpace(binPath) == "" {
+		binPath = "/usr/local/bin/raah-daro"
+	}
+	dataDir := strings.TrimSpace(m.opts.DataDir)
+	if dataDir == "" {
+		dataDir = DefaultSystemDataDir
+	}
+	unit := fmt.Sprintf(`# Managed by Raah-Daro panel setup
+[Unit]
+Description=Raah-Daro Web Monitoring Panel
+Documentation=https://github.com/MetiiteM/Raah-Daro
+After=network-online.target raah-daro.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=raah-daro
+Group=raah-daro
+WorkingDirectory=%s
+StateDirectory=raah-daro
+StateDirectoryMode=0700
+
+Environment=GOMEMLIMIT=128MiB
+ExecStart=%s panel --dir %s
+
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+
+MemoryMax=192M
+MemoryHigh=128M
+TasksMax=128
+LimitNOFILE=16384
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%s
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=raah-daro-panel
+
+[Install]
+WantedBy=multi-user.target
+`, dataDir, binPath, dataDir, dataDir)
+	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", unitPath, err)
+	}
+	_ = m.svc.Control("daemon-reload", "")
+	m.ok("Created systemd unit " + unitPath)
+	return nil
+}
+
 func (m *Menu) restartOrOfferPanelService() bool {
 	if m.svc == nil || !m.svc.Available() {
 		return false
@@ -191,6 +271,10 @@ func (m *Menu) restartOrOfferPanelService() bool {
 		return true
 	}
 	if ok {
+		if err := m.ensurePanelSystemdUnit(); err != nil {
+			m.errMsg(err.Error())
+			return false
+		}
 		m.actionControlService("enable", m.opts.PanelServiceName)
 		m.actionControlService("start", m.opts.PanelServiceName)
 	}

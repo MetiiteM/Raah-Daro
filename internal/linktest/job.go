@@ -46,6 +46,8 @@ func protocolMetadata(proto string, cfg RunConfig) (kind string, port int, portP
 		return "WG-style QUIC", lookupPort(cfg.BasePort + 10), "udp"
 	case "dnstt":
 		return "Emergency DNS", lookupPort(cfg.BasePort + 11), "udp"
+	case "icmp":
+		return "ICMP Echo (Emergency)", lookupPort(cfg.BasePort + 12), "icmp"
 	case "udp-obfs":
 		return "ChaCha20 UDP", lookupPort(cfg.ObfsPort), "udp"
 	case "asymmetric-quic":
@@ -69,7 +71,7 @@ func mapProtocolToCarrier(proto string) string {
 		return "split-http"
 	case "quic":
 		return "quic"
-	case "udp-obfs", "wg-udp", "dnstt":
+	case "udp-obfs", "wg-udp", "dnstt", "icmp":
 		return proto
 	case "asymmetric-quic", "asymmetric-spoof":
 		return "asymmetric-quic"

@@ -745,6 +745,41 @@
 
           <section id="managed-box" hidden></section>
           <section id="profile-monitor" hidden></section>
+          <div class="panel-box" id="local-proxy-box">
+            <div class="panel-head">
+              <h2 class="panel-title" data-i18n="local_proxy_title">پراکسی محلی (SOCKS5 / HTTP)</h2>
+              <span class="badge badge-muted mono ltr-val" id="lp-status-badge">—</span>
+            </div>
+            <div class="panel-body">
+              <div class="lt-serve-grid">
+                <div class="field">
+                  <label for="lp-kind" data-i18n="lp_kind_lbl">نوع پراکسی</label>
+                  <select id="lp-kind" class="select-input">
+                    <option value="socks5">SOCKS5</option>
+                    <option value="http">HTTP CONNECT</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="lp-bind" data-i18n="lp_bind_lbl">نشانی محلی (Loopback)</label>
+                  <input id="lp-bind" type="text" class="input mono ltr-val" value="127.0.0.1:1080" placeholder="127.0.0.1:1080" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="lt-serve-actions">
+                  <button type="button" class="btn btn-primary ctrl-need" id="btn-lp-enable" data-i18n="lp_enable_btn">فعال‌سازی</button>
+                  <button type="button" class="btn btn-danger ctrl-need hidden" id="btn-lp-disable" data-i18n="lp_disable_btn">توقف</button>
+                </div>
+              </div>
+              <div class="form-2col" style="margin-top:12px;">
+                <div class="field">
+                  <label for="lp-user" data-i18n="lp_user_lbl">نام کاربری (اختیاری)</label>
+                  <input id="lp-user" type="text" class="input ltr-val" placeholder="operator" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="field">
+                  <label for="lp-pass" data-i18n="lp_pass_lbl">رمز عبور (اختیاری)</label>
+                  <input id="lp-pass" type="password" class="input ltr-val" placeholder="••••••••" autocomplete="new-password">
+                </div>
+              </div>
+            </div>
+          </div>
           <!-- Top Grid: Registered Carriers -->
           <div class="section-label-row">
             <h2 class="sub-heading" data-i18n="carriers_grid_title">حامل‌های شبکه</h2>

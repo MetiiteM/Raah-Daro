@@ -411,7 +411,7 @@ func ResolveProtocolPorts(basePort, wssPort, asymPort, obfsPort int, overrides m
 		"split-http":       basePort + 7,
 		"ws-plain":         basePort + 8,
 		"quic":             basePort + 9,
-		"wg-udp":           basePort + 10, "dnstt": basePort + 11,
+		"wg-udp":           basePort + 10, "dnstt": basePort + 11, "icmp": basePort + 12,
 	}
 	for k, v := range overrides {
 		if v > 0 {

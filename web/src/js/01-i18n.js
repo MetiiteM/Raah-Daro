@@ -5,6 +5,13 @@
 
   const I18N = {
     fa: {
+      local_proxy_title: "پراکسی محلی (SOCKS5 / HTTP)",
+      lp_kind_lbl: "نوع پراکسی",
+      lp_bind_lbl: "نشانی محلی (Loopback)",
+      lp_enable_btn: "فعال‌سازی",
+      lp_disable_btn: "توقف",
+      lp_user_lbl: "نام کاربری (اختیاری)",
+      lp_pass_lbl: "رمز عبور (اختیاری)",
       rx_label: "↓ دریافت",
       tx_label: "↑ ارسال",
       recent_events: "آخرین رویدادها",
@@ -235,6 +242,13 @@
       delete_btn: "حذف"
     },
     en: {
+      local_proxy_title: "Local Proxy (SOCKS5 / HTTP)",
+      lp_kind_lbl: "Proxy Type",
+      lp_bind_lbl: "Loopback Address",
+      lp_enable_btn: "Enable",
+      lp_disable_btn: "Disable",
+      lp_user_lbl: "Username (optional)",
+      lp_pass_lbl: "Password (optional)",
       rx_label: "↓ Received",
       tx_label: "↑ Sent",
       recent_events: "Recent events",

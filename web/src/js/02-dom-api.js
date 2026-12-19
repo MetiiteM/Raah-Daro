@@ -398,6 +398,8 @@
       if (typeof refreshLinkTestServeStatus === "function") {
         refreshLinkTestServeStatus().catch(function () {});
       }
+    } else if (tab === "tunnels") {
+      if (typeof refreshLocalProxyStatus === "function") refreshLocalProxyStatus();
     } else if (tab === "manage") {
       loadManageData().catch(function () {});
     }

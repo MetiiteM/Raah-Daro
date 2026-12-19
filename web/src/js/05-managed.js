@@ -34,16 +34,25 @@
     return {...p,Peer:from,Direction:p.Direction==="direct"?"reverse":"direct",Enabled:false};
   }
   async function switchLocal(row,b){
-    if(!confirm(managedText("Toggle tunnel? Open sessions may disconnect.","وضعیت تونل تغییر کند؟ احتمال قطع اتصال‌های باز وجود دارد.")+" "+row.name))return;
-    b.disabled=true;
-    try{
-      const req=q=>apiPost("/api/v1/managed",q);
-      const v=await req({action:"list",node:""});
-      const p=v.profiles.find(p=>p.Name===row.name&&p.Peer===row.peer_id);
-      if(!p||!v.writable||(p.Enabled===false)!==(row.state==="OFF"))throw Error(managedText("State changed. Refresh.","وضعیت تغییر کرده است. تازه‌سازی کنید."));
-      await req({action:"save",node:"",original:p.Name,revision:v.revision,profile:{...p,Enabled:p.Enabled===false}});
-    }catch(e){alert(e.message);}
-    finally{b.disabled=false;}
+    openConfirmModal({
+      title: managedText("Toggle tunnel", "تغییر وضعیت تونل"),
+      message: managedText("Toggle tunnel? Open sessions may disconnect.", "وضعیت تونل تغییر کند؟ احتمال قطع اتصال‌های باز وجود دارد.") + " " + row.name,
+      confirmLabel: managedText("Confirm", "تأیید"),
+      btnClass: "btn-primary",
+      trigger: b,
+      onConfirm: async function () {
+        b.disabled=true;
+        try{
+          const req=q=>apiPost("/api/v1/managed",q);
+          const v=await req({action:"list",node:""});
+          const p=v.profiles.find(p=>p.Name===row.name&&p.Peer===row.peer_id);
+          if(!p||!v.writable||(p.Enabled===false)!==(row.state==="OFF"))throw Error(managedText("State changed. Refresh.","وضعیت تغییر کرده است. تازه‌سازی کنید."));
+          await req({action:"save",node:"",original:p.Name,revision:v.revision,profile:{...p,Enabled:p.Enabled===false}});
+          toast(managedText("Tunnel updated", "وضعیت تونل به‌روز شد"), "ok");
+        }catch(e){toast(e.message||String(e),"bad");}
+        finally{b.disabled=false;}
+      }
+    });
   }
   function initManaged() {
     const box = $("managed-box");
@@ -88,9 +97,34 @@
       select.onchange=()=>load(select.value);
       header.append(select,managedButton("mg-refresh",txt("Refresh","تازه‌سازی"),()=>load(select.value)));
       if(view.writable) header.append(managedButton("mg-new",txt("New tunnel","ساخت تونل"),ev=>editor(view,node,null,ev.currentTarget),true));
-      if(view.writable)header.append(managedButton("mg-import",txt("Paste setup link","ورود با لینک"),ev=>{
-        const raw=prompt(txt("Paste a trusted raahdaro:// link. Check ports before saving.","لینک معتبر raahdaro:// را وارد کنید و پورت‌ها را بررسی کنید."));
-        if(raw)try{editor(view,node,null,ev.currentTarget,peerProfile(raw.trim(),view));}catch(e){fail(e);}
+      if(view.writable)header.append(managedButton("mg-import",txt("Import rd:// link","ورود لینک rd://"),ev=>{
+        const ta=el("textarea",{class:"input mono ltr-val",rows:"3",placeholder:"rd://...  (or raahdaro://...)",autocomplete:"off",spellcheck:"false"});
+        const errBox=el("div",{class:"inline-error hidden",role:"alert"});
+        const body=el("div",{class:"stack-gap"},
+          el("small",{text:txt("Paste a trusted rd:// profile link or legacy raahdaro:// link. Review ports before saving.","لینک معتبر rd:// یا raahdaro:// را وارد کنید. پیش از ذخیره پورت‌ها را بررسی کنید.")}),
+          ta,errBox);
+        const applyBtn=managedButton("mg-import-apply",txt("Import","ورود و بررسی"),async()=>{
+          const raw=ta.value.trim();
+          if(!raw)return;
+          errBox.classList.add("hidden");
+          if(raw.startsWith("rd://") && !node){
+            applyBtn.disabled=true;
+            try{
+              const next=await apiPost("/api/v1/tunnels/link/apply",{link:raw});
+              closeModal();
+              ++epoch;draw(next,node);
+              toast(txt("Profile imported from rd:// link","پروفایل از لینک rd:// وارد شد"),"ok");
+            }catch(e){errBox.textContent=e.message||String(e);errBox.classList.remove("hidden");}
+            finally{applyBtn.disabled=false;}
+          }else{
+            try{
+              const parsed=peerProfile(raw,view);
+              closeModal();
+              editor(view,node,null,ev.currentTarget,parsed);
+            }catch(e){errBox.textContent=e.message||String(e);errBox.classList.remove("hidden");}
+          }
+        },true);
+        openModal(txt("Import setup link","ورود لینک راه‌اندازی"),body,[managedButton(null,txt("Cancel","انصراف"),closeModal),applyBtn],ev.currentTarget);
       }));
       if(node){
         const btn=managedButton("mg-test",txt("Test both directions","تست خودکار دوطرفه"),()=>startTest(node));
@@ -110,16 +144,38 @@
       for(const p of view.profiles||[]){
         const live=(view.status||[]).find(v=>v.name===p.Name);
         const line=el("div",{class:"mg-row"});
-        line.append(el("div",null,el("strong",{text:p.Name}),el("small",{dir:"ltr",class:"mg-endpoint",text:p.Direction+" · "+p.Endpoint})),
-          el("bdi",{text:live?live.state:"—"}));
+        const modeTag=p.Mode==="l3"?"L3 TUN":"L4";
+        const meta=[p.Direction,modeTag,p.WireProfile||null,p.Endpoint].filter(Boolean).join(" · ");
+        line.append(el("div",null,el("strong",{text:p.Name}),el("small",{dir:"ltr",class:"mg-endpoint mono",text:meta})),
+          el("span",{class:"badge "+(live&&live.state==="UP"?"badge-ok":live&&live.state==="LIMIT_REACHED"?"badge-bad":"badge-muted"),text:live?live.state:"—"}));
         line.firstChild.append(profileQuota({...live,quota_gb:p.QuotaGB||0}));
+        if(!node){
+          line.append(managedButton(null,txt("rd://","لینک rd://"),async ev=>{
+            try{
+              const res=await apiGet("/api/v1/tunnels/link?name="+encodeURIComponent(p.Name));
+              const ta=el("textarea",{class:"input mono ltr-val",rows:"3",readonly:""});
+              ta.readOnly=true; ta.value=(res&&res.link)||"";
+              const copyBtn=managedButton(null,txt("Copy link","کپی لینک"),()=>copyToClipboard(ta.value,copyBtn,txt("Copied","کپی شد")),true);
+              openModal(txt("Setup link (rd://)","لینک راه‌اندازی (rd://)")+" · "+p.Name,el("div",{class:"stack-gap"},ta),
+                [managedButton(null,txt("Close","بستن"),closeModal),copyBtn],ev.currentTarget);
+            }catch(e){toast(e.message||String(e),"bad");}
+          }));
+        }
         if(view.writable){
           line.append(managedButton(null,txt("Edit","ویرایش"),ev=>editor(view,node,p,ev.currentTarget)),
             managedButton(null,p.Enabled===false?txt("Start","روشن"):txt("Stop","خاموش"),ev=>{
               const b=ev.currentTarget;
-              if(!confirm((p.Enabled===false?txt("Start","روشن شود؟"):txt("Stop and disconnect sessions?","خاموش شود؟ اتصال‌های این تونل قطع می‌شوند."))+" "+p.Name+" · "+view.id))return;
-              b.disabled=true;
-              save(view,node,p.Name,{...p,Enabled:p.Enabled===false}).catch(fail).finally(()=>{b.disabled=false;});
+              openConfirmModal({
+                title:p.Name,
+                message:(p.Enabled===false?txt("Start tunnel?","تونل روشن شود؟"):txt("Stop and disconnect sessions?","تونل خاموش شود؟ اتصال‌های این تونل قطع می‌شوند."))+" "+p.Name,
+                confirmLabel:p.Enabled===false?txt("Start","روشن"):txt("Stop","خاموش"),
+                btnClass:p.Enabled===false?"btn-primary":"btn-danger",
+                trigger:b,
+                onConfirm:()=>{
+                  b.disabled=true;
+                  save(view,node,p.Name,{...p,Enabled:p.Enabled===false}).catch(fail).finally(()=>{b.disabled=false;});
+                }
+              });
             }));
         }
         body.append(line);
@@ -178,8 +234,16 @@
       field(form,"Name",txt("Name","نام تونل"),p.Name,null,true);
       field(form,"Peer",txt("Paired peer","همتای جفت‌شده"),p.Peer,view.peers||[],true);
       field(form,"Direction",txt("Direction","جهت"),p.Direction,["direct","reverse"]);
+      field(form,"Mode",txt("Tunnel mode","حالت تونل"),p.Mode||"l4",["l4","l3"]);
       field(form,"Endpoint",txt("Endpoint","نشانی اتصال"),p.Endpoint,null,true).placeholder="tcp-tls://IP:port";
       field(form,"Preset",txt("Preset","پروفایل عملکرد"),p.Preset||"balance",["balance","turbo","aggressive","throughput"]);
+      field(form,"WireProfile",txt("Wire profile","پروفایل بسته‌بندی"),p.WireProfile||"",["","udp","fake-tcp"]);
+      field(form,"MTU","MTU (0 = auto)",p.MTU||0);
+      field(form,"BrutalMbps","Brutal Mbps",p.BrutalMbps||0);
+      field(form,"FECGroup","FEC Group",p.FECGroup||0);
+      field(form,"TunName","TUN Name (L3)",p.TunName||"").type="text";
+      field(form,"TunCIDR","TUN CIDR (L3)",p.TunCIDR||"").type="text";
+      field(form,"PeerCIDR","Peer CIDR (L3)",p.PeerCIDR||"").type="text";
       field(form,"MaxConns",txt("Connection cap","سقف اتصال"),p.MaxConns||0);
       field(form,"QuotaGB",txt("Traffic quota · GB (0 = unlimited)","سهمیهٔ گیگابایت (۰ نامحدود)"),p.QuotaGB||0);
       field(form,"MaxMbps",txt("Speed cap · Mbps","سقف سرعت · Mbps"),p.MaxMbps||0);
@@ -216,7 +280,7 @@
       function collect(){
         const value=k=>fields[k].value.trim();
         const n=k=>Number(value(k));
-        const profile={...p,Name:value("Name"),Peer:value("Peer"),Endpoint:value("Endpoint"),Direction:value("Direction"),Preset:value("Preset"),Enabled:fields.Enabled.checked,CarryUDP:fields.CarryUDP.checked,MaxConns:n("MaxConns"),QuotaGB:n("QuotaGB"),MaxMbps:n("MaxMbps"),MSS:n("MSS"),
+        const profile={...p,Name:value("Name"),Peer:value("Peer"),Endpoint:value("Endpoint"),Direction:value("Direction"),Mode:value("Mode"),WireProfile:value("WireProfile"),MTU:n("MTU"),BrutalMbps:n("BrutalMbps"),FECGroup:n("FECGroup"),TunName:value("TunName"),TunCIDR:value("TunCIDR"),PeerCIDR:value("PeerCIDR"),Preset:value("Preset"),Enabled:fields.Enabled.checked,CarryUDP:fields.CarryUDP.checked,MaxConns:n("MaxConns"),QuotaGB:n("QuotaGB"),MaxMbps:n("MaxMbps"),MSS:n("MSS"),
           Fine:{Pool:n("Pool"),Buffers:value("Buffers"),FEC:n("FEC"),Brutal:n("Brutal")},
           Mappings:entries.filter(v=>v.row.isConnected).map(v=>({Listen:v.a.value.trim(),Target:v.b.value.trim(),Proxy:v.c.value}))};
         return profile;
@@ -229,7 +293,7 @@
       const extras=el("div",{class:"mg-full rd-templates"});
       const role=field(form,"Role",txt("Role of selected node","نقش گره انتخاب‌شده"),"Dialer",["Dialer","Listener"]);
       role.options[0].text=txt("Dialer","شروع‌کننده اتصال");role.options[1].text=txt("Listener","پذیرنده اتصال");
-      const proto=field(form,"Protocol",txt("Protocol","پروتکل"),"tcp-tls",["tcp-tls","wss-tls","quic","h2-tls","split-http","udp-obfs","wg-udp","dnstt","asymmetric-quic"]);
+      const proto=field(form,"Protocol",txt("Protocol","پروتکل"),"tcp-tls",["tcp-tls","wss-tls","quic","h2-tls","split-http","udp-obfs","wg-udp","asymmetric-quic","dnstt","icmp"]);
       role.onchange=()=>fields.Direction.value=role.value==="Listener"?"reverse":"direct";
       fields.Direction.onchange=()=>role.value=fields.Direction.value==="direct"?"Dialer":"Listener";
       proto.onchange=()=>fields.Endpoint.value=proto.value+"://"+fields.Endpoint.value.replace(/^[\w-]+:\/\//,"");
@@ -259,10 +323,10 @@
         });
         extras.append(b);
       }
-      extras.append(el("small",{text:txt("DNS forwarding only · DNSTT is unavailable","فقط انتقال درخواست DNS · پروتکل DNSTT در دسترس نیست")}));
+      extras.append(el("small",{text:txt("Emergency DNS forwarding · DNSTT and ICMP Echo are opt-in emergency carriers","انتقال DNS اضطراری · حامل‌های DNSTT و ICMP Echo به صورت اختیاری در دسترس هستند")}));
       form.prepend(bar);form.append(extras,hint,summary);
       const group=(...names)=>names.map(n=>fields[n].closest("label"));
-      const parts=[[...group("Name","Peer","Role"),extras,hint],group("Direction"),group("Protocol"),[...group("Endpoint"),mappings,form.querySelector("#mg-add")],[...group("Preset","MaxConns","MaxMbps","QuotaGB","MSS"),advanced,flags],[summary]];
+      const parts=[[...group("Name","Peer","Role","Mode"),extras,hint],group("Direction"),group("Protocol","WireProfile"),[...group("Endpoint","TunName","TunCIDR","PeerCIDR"),mappings,form.querySelector("#mg-add")],[...group("Preset","MaxConns","MaxMbps","QuotaGB","MSS","MTU","BrutalMbps","FECGroup"),advanced,flags],[summary]];
       const prev=managedButton("mg-prev",txt("Back","قبلی"),()=>show(step-1));
       const next=managedButton("mg-next",txt("Next","بعدی"),()=>form.requestSubmit(),true);
       function review(){

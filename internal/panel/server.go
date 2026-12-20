@@ -595,10 +595,12 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/tunnels/link/apply", s.handleControlAPI(s.applyTunnelLink))
 	mux.HandleFunc("/api/v1/tunnels/", s.handleTunnelsSubroute)
 
+	mux.HandleFunc("/api/v1/test/status", s.handleReadOnlyAPI(s.coordinatorStatus))
 	mux.HandleFunc("/api/v1/test/start", s.handleControlAPI(s.coordinatorStart))
 	mux.HandleFunc("/api/v1/test/join", s.handleControlAPI(s.coordinatorJoin))
 	mux.HandleFunc("/api/v1/test/stop", s.handleControlAPI(s.coordinatorStop))
 	mux.HandleFunc("/api/v1/test/stream", s.handleCoordinatorStream)
+	mux.HandleFunc("/api/v1/system/capabilities", s.handleSystemCapabilities)
 
 	// Speed & Bandwidth test endpoints
 	mux.HandleFunc("/api/v1/speedtest/ping", s.handleSpeedtestPing)

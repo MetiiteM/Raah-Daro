@@ -24,7 +24,7 @@ var transportChoices = []MenuChoice{
 	{Key: "quic", Label: "quic             — Native QUIC over UDP"},
 	{Key: "udp-obfs", Label: "udp-obfs         — ChaCha20 obfuscated UDP + FEC"},
 	{Key: "wg-udp", Label: "wg-udp           — WireGuard-style AEAD UDP"},
-	{Key: "asymmetric-quic", Label: "asymmetric-quic  — Raw-socket Fake-TCP/UDP (CAP_NET_RAW)"},
+	{Key: "asymmetric-quic", Label: "asymmetric-quic (Fake-TCP / Asymmetric Spoof) — requires CAP_NET_RAW"},
 	{Key: "dnstt", Label: "dnstt            — Emergency DNS TXT carrier (opt-in)"},
 	{Key: "icmp", Label: "icmp             — Emergency ICMP Echo carrier (opt-in)"},
 	{Key: "l3", Label: "L3 TUN (tcp-tls) — Point-to-point IPv4 TUN interface"},

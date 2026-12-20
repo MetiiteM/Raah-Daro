@@ -49,48 +49,82 @@ type CoordBestSummary struct {
 
 // CoordSnapshot is the complete synchronized state for both CLI and Web Panel SSE.
 type CoordSnapshot struct {
-	Code          string           `json:"code"`
-	JoinCommand   string           `json:"join_command"`
-	Host          string           `json:"host"`
-	Port          int              `json:"port"`
-	Pin           string           `json:"pin,omitempty"`
-	Phase         string           `json:"phase"` // "waiting_peer" | "reverse" | "direct" | "done" | "error"
-	Percent       int              `json:"percent"`
-	Done          bool             `json:"done"`
-	Error         string           `json:"error,omitempty"`
-	PeerConnected bool             `json:"peer_connected"`
-	PeerAddr      string           `json:"peer_addr,omitempty"`
-	ReverseRows   []CoordRow       `json:"reverse_rows"`
-	DirectRows    []CoordRow       `json:"direct_rows"`
-	PathMTU       int              `json:"path_mtu"`
-	TCPMSSClamp   int              `json:"tcp_mss_clamp"`
-	Best          CoordBestSummary `json:"best"`
-	UpdatedAt     time.Time        `json:"updated_at"`
+	Code           string           `json:"code"`
+	JoinCommand    string           `json:"join_command"`
+	Host           string           `json:"host"`
+	Port           int              `json:"port"`
+	Pin            string           `json:"pin,omitempty"`
+	Depth          string           `json:"depth"`           // "quick" | "standard" | "deep"
+	DirectionScope string           `json:"direction_scope"` // "both" | "reverse" | "direct"
+	Phase          string           `json:"phase"`           // "waiting_peer" | "reverse" | "direct" | "done" | "error"
+	Percent        int              `json:"percent"`
+	Done           bool             `json:"done"`
+	Error          string           `json:"error,omitempty"`
+	PeerConnected  bool             `json:"peer_connected"`
+	PeerAddr       string           `json:"peer_addr,omitempty"`
+	ReverseRows    []CoordRow       `json:"reverse_rows"`
+	DirectRows     []CoordRow       `json:"direct_rows"`
+	PathMTU        int              `json:"path_mtu"`
+	TCPMSSClamp    int              `json:"tcp_mss_clamp"`
+	Best           CoordBestSummary `json:"best"`
+	StartedAt      time.Time        `json:"started_at,omitempty"`
+	ElapsedSec     int              `json:"elapsed_sec"`
+	UpdatedAt      time.Time        `json:"updated_at"`
 }
 
 type coordWireMsg struct {
-	Type      string            `json:"type"` // "auth" | "snapshot" | "run_reverse" | "reverse_done" | "serve_direct" | "direct_ready" | "row" | "stop" | "error"
-	Token     string            `json:"token,omitempty"`
-	BasePort  int               `json:"base_port,omitempty"`
-	ProbeTok  string            `json:"probe_tok,omitempty"`
-	Ports     map[string]int    `json:"ports,omitempty"`
-	Protocols []string          `json:"protocols,omitempty"`
-	Row       *CoordRow         `json:"row,omitempty"`
-	Snapshot  *CoordSnapshot    `json:"snapshot,omitempty"`
-	MTU       int               `json:"mtu,omitempty"`
-	Error     string            `json:"error,omitempty"`
-	Meta      map[string]string `json:"meta,omitempty"`
+	Type           string            `json:"type"` // "auth" | "snapshot" | "run_reverse" | "reverse_done" | "serve_direct" | "direct_ready" | "row" | "stop" | "error"
+	Token          string            `json:"token,omitempty"`
+	BasePort       int               `json:"base_port,omitempty"`
+	ProbeTok       string            `json:"probe_tok,omitempty"`
+	Ports          map[string]int    `json:"ports,omitempty"`
+	Protocols      []string          `json:"protocols,omitempty"`
+	Pings          int               `json:"pings,omitempty"`
+	SpeedMs        int64             `json:"speed_ms,omitempty"`
+	Depth          string            `json:"depth,omitempty"`
+	DirectionScope string            `json:"direction_scope,omitempty"`
+	Row            *CoordRow         `json:"row,omitempty"`
+	Snapshot       *CoordSnapshot    `json:"snapshot,omitempty"`
+	MTU            int               `json:"mtu,omitempty"`
+	Error          string            `json:"error,omitempty"`
+	Meta           map[string]string `json:"meta,omitempty"`
 }
 
 // CoordinatorConfig configures an Iran-hosted dual-side benchmark coordinator.
 type CoordinatorConfig struct {
-	BindAddr   string // e.g. "0.0.0.0" or "127.0.0.1"
-	PublicHost string // IP/host embedded in RD-TEST1| code
-	Port       int    // 0 picks a free ephemeral TCP port
-	Protocols  []string
-	Pings      int
-	SpeedTime  time.Duration
-	Timeout    time.Duration
+	BindAddr       string // e.g. "0.0.0.0" or "127.0.0.1"
+	PublicHost     string // IP/host embedded in RD-TEST1| code
+	Port           int    // 0 picks a free ephemeral TCP port
+	Protocols      []string
+	Depth          string // "quick" | "standard" | "deep"
+	DirectionScope string // "both" | "reverse" | "direct"
+	Pings          int
+	SpeedTime      time.Duration
+	Timeout        time.Duration
+}
+
+// NormalizeDepth maps user input into ("quick"|"standard"|"deep", pings, speedDuration).
+func NormalizeDepth(raw string) (string, int, time.Duration) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "quick":
+		return "quick", 3, 0
+	case "deep":
+		return "deep", 10, 6 * time.Second
+	default:
+		return "standard", 6, 3 * time.Second
+	}
+}
+
+// NormalizeDirectionScope maps user input into "both" | "reverse" | "direct".
+func NormalizeDirectionScope(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "reverse":
+		return "reverse"
+	case "direct":
+		return "direct"
+	default:
+		return "both"
+	}
 }
 
 func (c CoordinatorConfig) withDefaults() CoordinatorConfig {
@@ -103,11 +137,14 @@ func (c CoordinatorConfig) withDefaults() CoordinatorConfig {
 	if len(c.Protocols) == 0 {
 		c.Protocols = []string{"tcp-tls", "wss-tls", "h2-tls", "split-http", "quic", "udp-obfs", "wg-udp", "asymmetric-quic", "dnstt", "icmp"}
 	}
+	depth, defPings, defSpeed := NormalizeDepth(c.Depth)
+	c.Depth = depth
+	c.DirectionScope = NormalizeDirectionScope(c.DirectionScope)
 	if c.Pings <= 0 {
-		c.Pings = 6
+		c.Pings = defPings
 	}
-	if c.SpeedTime <= 0 {
-		c.SpeedTime = 1500 * time.Millisecond
+	if c.SpeedTime == 0 && depth != "quick" {
+		c.SpeedTime = defSpeed
 	}
 	if c.Timeout <= 0 {
 		c.Timeout = 5 * time.Second
@@ -246,14 +283,16 @@ func StartCoordinator(parent context.Context, rawCfg CoordinatorConfig) (*Coordi
 		cancel: cancel,
 		subs:   make(map[chan CoordSnapshot]struct{}),
 		snap: CoordSnapshot{
-			Code:        code,
-			JoinCommand: fmt.Sprintf("rd test join '%s'", code),
-			Host:        cfg.PublicHost,
-			Port:        actualPort,
-			Pin:         pin,
-			Phase:       "waiting_peer",
-			ReverseRows: initRows("reverse"),
-			DirectRows:  initRows("direct"),
+			Code:           code,
+			JoinCommand:    fmt.Sprintf("rd test join '%s'", code),
+			Host:           cfg.PublicHost,
+			Port:           actualPort,
+			Pin:            pin,
+			Depth:          cfg.Depth,
+			DirectionScope: cfg.DirectionScope,
+			Phase:          "waiting_peer",
+			ReverseRows:    initRows("reverse"),
+			DirectRows:     initRows("direct"),
 			Best: CoordBestSummary{
 				RecommendedPreset: "balance",
 				HeartbeatSec:      3,
@@ -397,39 +436,57 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 	} else {
 		delete(revPorts, "asymmetric-quic")
 	}
-	c.peerMu.Lock()
-	_ = enc.Encode(coordWireMsg{
-		Type:      "run_reverse",
-		BasePort:  revSrv.BasePort(),
-		ProbeTok:  revSrv.Token(),
-		Ports:     revPorts,
-		Protocols: c.cfg.Protocols,
-	})
-	c.peerMu.Unlock()
+	c.snap.Depth = c.cfg.Depth
+	c.snap.DirectionScope = c.cfg.DirectionScope
+	c.snap.StartedAt = time.Now().UTC()
+	runRev := c.cfg.DirectionScope == "both" || c.cfg.DirectionScope == "reverse"
+	runDir := c.cfg.DirectionScope == "both" || c.cfg.DirectionScope == "direct"
+	if !runRev {
+		c.snap.ReverseRows = nil
+	}
+	if !runDir {
+		c.snap.DirectRows = nil
+	}
 
-	revDone := false
-	for !revDone && c.ctx.Err() == nil {
-		raw, rerr := br.ReadBytes('\n')
-		if rerr != nil {
-			revSrv.Close()
-			c.fail("peer disconnected during reverse phase: " + rerr.Error())
-			return
-		}
-		var msg coordWireMsg
-		if err := json.Unmarshal(raw, &msg); err != nil {
-			continue
-		}
-		switch msg.Type {
-		case "row":
-			if msg.Row != nil {
-				c.updateRow(*msg.Row, msg.MTU)
+	if runRev {
+		c.peerMu.Lock()
+		_ = enc.Encode(coordWireMsg{
+			Type:           "run_reverse",
+			BasePort:       revSrv.BasePort(),
+			ProbeTok:       revSrv.Token(),
+			Ports:          revPorts,
+			Protocols:      c.cfg.Protocols,
+			Pings:          c.cfg.Pings,
+			SpeedMs:        c.cfg.SpeedTime.Milliseconds(),
+			Depth:          c.cfg.Depth,
+			DirectionScope: c.cfg.DirectionScope,
+		})
+		c.peerMu.Unlock()
+
+		revDone := false
+		for !revDone && c.ctx.Err() == nil {
+			raw, rerr := br.ReadBytes('\n')
+			if rerr != nil {
+				revSrv.Close()
+				c.fail("peer disconnected during reverse phase: " + rerr.Error())
+				return
 			}
-		case "reverse_done":
-			revDone = true
-		case "error":
-			revSrv.Close()
-			c.fail(msg.Error)
-			return
+			var msg coordWireMsg
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				continue
+			}
+			switch msg.Type {
+			case "row":
+				if msg.Row != nil {
+					c.updateRow(*msg.Row, msg.MTU)
+				}
+			case "reverse_done":
+				revDone = true
+			case "error":
+				revSrv.Close()
+				c.fail(msg.Error)
+				return
+			}
 		}
 	}
 	revSrv.Close()
@@ -437,49 +494,58 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 		return
 	}
 
-	// Phase B — Direct Logic: Kharej hosts ephemeral probe server, Iran dials Kharej.
-	c.mu.Lock()
-	c.snap.Phase = "direct"
-	c.snap.Percent = 50
-	c.broadcastLocked()
-	c.mu.Unlock()
+	if runDir {
+		// Phase B — Direct Logic: Kharej hosts ephemeral probe server, Iran dials Kharej.
+		c.mu.Lock()
+		c.snap.Phase = "direct"
+		if runRev {
+			c.snap.Percent = 50
+		} else {
+			c.snap.Percent = 10
+		}
+		c.broadcastLocked()
+		c.mu.Unlock()
 
-	c.peerMu.Lock()
-	_ = enc.Encode(coordWireMsg{Type: "serve_direct"})
-	c.peerMu.Unlock()
+		c.peerMu.Lock()
+		_ = enc.Encode(coordWireMsg{Type: "serve_direct"})
+		c.peerMu.Unlock()
 
-	var directReady coordWireMsg
-	for c.ctx.Err() == nil {
-		raw, rerr := br.ReadBytes('\n')
-		if rerr != nil {
-			c.fail("peer disconnected waiting for direct server: " + rerr.Error())
+		var directReady coordWireMsg
+		for c.ctx.Err() == nil {
+			raw, rerr := br.ReadBytes('\n')
+			if rerr != nil {
+				c.fail("peer disconnected waiting for direct server: " + rerr.Error())
+				return
+			}
+			var msg coordWireMsg
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				continue
+			}
+			if msg.Type == "direct_ready" {
+				directReady = msg
+				break
+			}
+			if msg.Type == "error" {
+				c.fail(msg.Error)
+				return
+			}
+		}
+		if c.ctx.Err() != nil {
 			return
 		}
-		var msg coordWireMsg
-		if err := json.Unmarshal(raw, &msg); err != nil {
-			continue
-		}
-		if msg.Type == "direct_ready" {
-			directReady = msg
-			break
-		}
-		if msg.Type == "error" {
-			c.fail(msg.Error)
-			return
-		}
+		c.runProbeSuite(c.ctx, "direct", peerHost, directReady.BasePort, directReady.Ports, directReady.ProbeTok, func(row CoordRow, mtu int) {
+			c.updateRow(row, mtu)
+		})
 	}
-	if c.ctx.Err() != nil {
-		return
-	}
-	c.runProbeSuite(c.ctx, "direct", peerHost, directReady.BasePort, directReady.Ports, directReady.ProbeTok, func(row CoordRow, mtu int) {
-		c.updateRow(row, mtu)
-	})
 
 	// Broadcast final Done snapshot BEFORE sending stop so Kharej always sees Done=true.
 	c.mu.Lock()
 	c.snap.Phase = "done"
 	c.snap.Percent = 100
 	c.snap.Done = true
+	if !c.snap.StartedAt.IsZero() {
+		c.snap.ElapsedSec = int(time.Since(c.snap.StartedAt).Seconds())
+	}
 	c.snap.Best = computeBestSummary(c.snap.ReverseRows, c.snap.DirectRows, c.snap.PathMTU, c.snap.TCPMSSClamp)
 	c.broadcastLocked()
 	c.mu.Unlock()
@@ -533,6 +599,9 @@ func (c *Coordinator) updateRow(row CoordRow, mtu int) {
 	if total > 0 {
 		c.snap.Percent = (doneCount * 100) / total
 	}
+	if !c.snap.StartedAt.IsZero() {
+		c.snap.ElapsedSec = int(time.Since(c.snap.StartedAt).Seconds())
+	}
 	c.snap.Best = computeBestSummary(c.snap.ReverseRows, c.snap.DirectRows, c.snap.PathMTU, c.snap.TCPMSSClamp)
 	c.broadcastLocked()
 }
@@ -569,11 +638,19 @@ func runProbeList(ctx context.Context, direction, host string, basePort int, pro
 		}
 		port := ports[proto]
 		if port <= 0 {
-			emit(CoordRow{Direction: direction, Protocol: proto, Status: "SKIPPED", Detail: "listener unavailable"}, 0)
+			reason := "listener unavailable"
+			if proto == "asymmetric-quic" {
+				reason = "needs CAP_NET_RAW (enable in Manage -> System)"
+			}
+			emit(CoordRow{Direction: direction, Protocol: proto, Status: "SKIPPED", Detail: reason}, 0)
 			continue
 		}
 		emit(CoordRow{Direction: direction, Protocol: proto, Status: "TESTING"}, 0)
 
+		payloadCap := 64 * 1024 * 1024
+		if speedDur <= 0 {
+			payloadCap = 0
+		}
 		cfg := RunConfig{
 			TargetHost:    host,
 			Token:         probeTok,
@@ -586,7 +663,7 @@ func runProbeList(ctx context.Context, direction, host string, basePort int, pro
 			PingCount:     pings,
 			Timeout:       timeout,
 			Direction:     "direct",
-			PayloadBytes:  512 * 1024,
+			PayloadBytes:  payloadCap,
 			SpeedDuration: speedDur,
 			skipMTU:       true,
 		}
@@ -632,21 +709,47 @@ func probeProtocolReal(ctx context.Context, direction, proto string, cfg RunConf
 		row.Score = scoreFromMetrics(row.RTTMs, row.JitterMs, row.LossPct)
 	}
 	row.Detail = res.Error
+	speedTimedOut := cfg.SpeedDuration > 0 && (row.UpMbps <= 0 && row.DownMbps <= 0)
 	switch res.Status {
 	case StatusSkipped:
 		row.Status = "SKIPPED"
+		row.Score = 0
 	case StatusBlocked, StatusCancelled:
-		row.Status = "DOWN"
+		if row.LossPct < 50 && row.RTTMs > 0 && speedTimedOut {
+			row.Status = "UNSTABLE"
+			if row.Detail == "" {
+				row.Detail = "ping ok, speed timeout"
+			}
+		} else {
+			row.Status = "DOWN"
+			row.Score = 0
+			if row.Detail == "" {
+				row.Detail = "handshake timeout"
+			}
+		}
 	case StatusUnstable, StatusLossy:
 		row.Status = "UNSTABLE"
+		if row.Detail == "" && speedTimedOut {
+			row.Detail = "ping ok, speed timeout"
+		}
 	default:
 		if row.LossPct >= 99.9 {
 			row.Status = "DOWN"
+			row.Score = 0
+		} else if speedTimedOut {
+			row.Status = "UNSTABLE"
+			if row.Detail == "" {
+				row.Detail = "ping ok, speed timeout"
+			}
 		} else if row.LossPct > 5 || row.JitterMs > 30 {
 			row.Status = "UNSTABLE"
 		} else {
 			row.Status = "OK"
 		}
+	}
+	// Hard invariant: DOWN or SKIPPED rows can never display a non-zero score.
+	if row.Status == "DOWN" || row.Status == "SKIPPED" {
+		row.Score = 0
 	}
 	return row
 }
@@ -844,12 +947,20 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 			if len(protos) == 0 {
 				protos = []string{"tcp-tls", "wss-tls", "h2-tls", "split-http", "quic", "udp-obfs", "wg-udp", "asymmetric-quic", "dnstt", "icmp"}
 			}
-			go func(base int, ports map[string]int, list []string, ptok string) {
-				runProbeList(ctx, "reverse", host, base, list, ports, ptok, 4, 1500*time.Millisecond, 4*time.Second, func(row CoordRow, mtu int) {
+			pings := msg.Pings
+			if pings <= 0 {
+				pings = 6
+			}
+			speed := time.Duration(msg.SpeedMs) * time.Millisecond
+			if msg.Depth == "" && speed == 0 {
+				speed = 3 * time.Second
+			}
+			go func(base int, ports map[string]int, list []string, ptok string, np int, sd time.Duration) {
+				runProbeList(ctx, "reverse", host, base, list, ports, ptok, np, sd, 5*time.Second, func(row CoordRow, mtu int) {
 					_ = sendMsg(coordWireMsg{Type: "row", Row: &row, MTU: mtu})
 				})
 				_ = sendMsg(coordWireMsg{Type: "reverse_done"})
-			}(msg.BasePort, msg.Ports, protos, msg.ProbeTok)
+			}(msg.BasePort, msg.Ports, protos, msg.ProbeTok, pings, speed)
 		case "serve_direct":
 			dirBase, berr := findFreeBasePort(localBind, 16)
 			if berr != nil {

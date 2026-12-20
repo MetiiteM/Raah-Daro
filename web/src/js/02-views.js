@@ -103,12 +103,18 @@ function openNewTunnelModal(prefill) {
   );
   if (pf.direction) dirSel.value = pf.direction;
   const protoSel = h("select", { class: "input ltr-val" }, TRANSPORTS.map(function (tr) {
-    return h("option", { value: tr, text: tr });
+    const lbl = tr === "asymmetric-quic" ? "asymmetric-quic (Fake-TCP / Asymmetric Spoof)" : tr;
+    return h("option", { value: tr, text: lbl });
   }));
   if (pf.protocol && TRANSPORTS.indexOf(pf.protocol) >= 0) protoSel.value = pf.protocol;
+  const wpSel = h("select", { class: "input ltr-val" }, h("option", { value: "fake-tcp", text: "fake-tcp" }), h("option", { value: "udp", text: "udp" }));
+  const wpWrap = h("label", { class: "field" + (protoSel.value === "asymmetric-quic" ? "" : " hidden") }, h("span", { text: "Wire Profile" }), wpSel);
   const hostInp = h("input", { class: "input ltr-val", type: "text", value: "0.0.0.0", placeholder: "0.0.0.0 or 198.51.100.20" });
   const portInp = h("input", { class: "input ltr-val", type: "number", value: String(defaultPort(protoSel.value)) });
-  protoSel.addEventListener("change", function () { portInp.value = String(defaultPort(protoSel.value)); });
+  protoSel.addEventListener("change", function () {
+    portInp.value = String(defaultPort(protoSel.value));
+    wpWrap.classList.toggle("hidden", protoSel.value !== "asymmetric-quic");
+  });
   const presetSel = h("select", { class: "input ltr-val" }, ["balance", "turbo", "aggressive", "throughput"].map(function (pr) {
     return h("option", { value: pr, text: pr });
   }));
@@ -120,6 +126,7 @@ function openNewTunnelModal(prefill) {
     h("label", { class: "field" }, h("span", { text: "Name" }), nameInp),
     h("label", { class: "field" }, h("span", { text: "Direction" }), dirSel),
     h("label", { class: "field" }, h("span", { text: "Transport" }), protoSel),
+    wpWrap,
     h("div", { class: "split-grid" },
       h("label", { class: "field" }, h("span", { text: "Host" }), hostInp),
       h("label", { class: "field" }, h("span", { text: "Port" }), portInp)
@@ -141,6 +148,7 @@ function openNewTunnelModal(prefill) {
       carry_udp: true,
       enabled: true
     };
+    if (protoSel.value === "asymmetric-quic") payload.wire_profile = wpSel.value;
     if (protoSel.value === "l3") {
       payload.mode = "l3";
       payload.tun_name = "rdtun0";
@@ -272,10 +280,12 @@ function renderCoordSnapshot(snap) {
   }
   const meta = $("coord-meta");
   clear(meta);
-  meta.appendChild(h("span", { class: "pill pill-amber ltr-val", text: "Phase: " + (snap.phase || "idle") }));
-  meta.appendChild(h("span", { class: "pill pill-cyan ltr-val", text: "Progress: " + (snap.percent || 0) + "%" }));
-  if (snap.path_mtu > 0) meta.appendChild(h("span", { class: "pill pill-emerald ltr-val", text: "MTU " + snap.path_mtu }));
-  if (snap.tcp_mss_clamp > 0) meta.appendChild(h("span", { class: "pill pill-emerald ltr-val", text: "MSS " + snap.tcp_mss_clamp }));
+  if (snap.host) meta.appendChild(h("span", { class: "pill pill-cyan ltr-val", text: snap.host + " <-> " + (snap.peer_addr || "waiting") }));
+  meta.appendChild(h("span", { class: "pill pill-amber ltr-val", text: (snap.depth || "standard") + "/" + (snap.direction_scope || "both") }));
+  meta.appendChild(h("span", { class: "pill pill-amber ltr-val", text: "Phase: " + (snap.phase || "idle") + " " + (snap.percent || 0) + "%" }));
+  if (snap.elapsed_sec > 0) meta.appendChild(h("span", { class: "pill pill-info ltr-val", text: snap.elapsed_sec + "s" }));
+  if (snap.path_mtu > 0) meta.appendChild(h("span", { class: "pill pill-emerald ltr-val", text: "MTU " + snap.path_mtu + " / MSS " + (snap.tcp_mss_clamp || 0) }));
+  meta.appendChild(h("span", { class: "muted ltr-val", text: "UP=Dialer->Listener · DOWN=Listener->Dialer" }));
 
   renderCoordTable($("coord-rev-table"), snap.reverse_rows || []);
   renderCoordTable($("coord-dir-table"), snap.direct_rows || []);
@@ -317,26 +327,55 @@ function renderCoordTable(el, rows) {
       h("td", { class: "ltr-val", text: Number(r.loss_pct || 0).toFixed(1) + "%" }),
       h("td", { class: "ltr-val", text: r.up_mbps > 0 ? r.up_mbps.toFixed(1) : "—" }),
       h("td", { class: "ltr-val", text: r.down_mbps > 0 ? r.down_mbps.toFixed(1) : "—" }),
-      h("td", { class: "ltr-val", text: String(r.score || 0) })
+      h("td", { class: "ltr-val", text: String(r.score || 0) }),
+      h("td", { class: "muted ltr-val", text: r.detail || "" })
     );
   });
   el.appendChild(h("table", null,
-    h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up Mbps", "Down Mbps", "Score"].map(function (lbl) { return h("th", { text: lbl }); }))),
+    h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up", "Down", "Score", "Note"].map(function (lbl) { return h("th", { text: lbl }); }))),
     h("tbody", null, bodyRows)
   ));
 }
 
+function stopCoordPoll() {
+  if (state.coordPoll) { clearInterval(state.coordPoll); state.coordPoll = null; }
+}
+
+function startCoordPoll() {
+  if (state.coordPoll) return;
+  state.coordPoll = setInterval(async function () {
+    try {
+      const s = await api("/api/v1/test/status");
+      if (s && s.phase) {
+        renderCoordSnapshot(s);
+        if (s.done) stopCoordPoll();
+      }
+    } catch (_) {}
+  }, 1000);
+}
+
 function connectCoordSSE() {
+  api("/api/v1/test/status").then(function (s) {
+    if (s && s.phase && s.phase !== "idle") renderCoordSnapshot(s);
+  }).catch(function () {});
   if (state.sse) return;
   try {
-    state.sse = new EventSource("api/v1/test/stream");
+    state.sse = new EventSource(apiURL("/api/v1/test/stream"), { withCredentials: true });
     state.sse.onmessage = function (ev) {
-      try { renderCoordSnapshot(JSON.parse(ev.data)); } catch (_) {}
+      stopCoordPoll();
+      try {
+        const s = JSON.parse(ev.data);
+        renderCoordSnapshot(s);
+        if (s.done && state.sse) { state.sse.close(); state.sse = null; }
+      } catch (_) {}
     };
     state.sse.onerror = function () {
       if (state.sse) { state.sse.close(); state.sse = null; }
+      if (!state.coordSnap || !state.coordSnap.done) startCoordPoll();
     };
-  } catch (_) {}
+  } catch (_) {
+    startCoordPoll();
+  }
 }
 
 async function renderSettings() {
@@ -393,7 +432,22 @@ async function renderSettings() {
     } catch (e) { box.appendChild(h("div", { class: "form-err", text: e.message })); }
     return;
   }
+  let capRow = h("div", { class: "muted", text: "Checking CAP_NET_RAW…" });
+  try {
+    const cap = await api("/api/v1/system/capabilities");
+    capRow = h("div", { class: "btn-row" },
+      h("span", { class: pillClass(cap.enabled ? "ok" : "warn"), text: "CAP_NET_RAW: " + (cap.status || (cap.enabled ? "ENABLED" : "MISSING")) }),
+      h("button", { class: "btn btn-amber btn-sm", type: "button", text: "Enable CAP_NET_RAW (1-Click)", onClick: async function () {
+        try {
+          await api("/api/v1/system/capabilities", { method: "POST", body: {} });
+          toast("CAP_NET_RAW enabled");
+          renderSettings();
+        } catch (e) { toast(e.message, "err"); }
+      }})
+    );
+  } catch (_) {}
   box.appendChild(h("div", { class: "form-stack" },
+    capRow,
     h("div", { class: "code-box", text: "sudo bash scripts/tune-linux-tunnel.sh" }),
     h("div", { class: "code-box", text: "sudo rd backup create --out /root/node.rdbak" }),
     h("div", { class: "code-box", text: "sudo journalctl -u raah-daro -n 50 --no-pager" })

@@ -116,6 +116,7 @@ const state = {
   tunnels: [],
   coordSnap: null,
   sse: null,
+  coordPoll: null,
   pollTimer: null
 };
 
@@ -170,13 +171,19 @@ function toast(msg, kind) {
   toast._t = setTimeout(function () { el.classList.add("hidden"); }, 3000);
 }
 
+function apiURL(path) {
+  let base = window.location.pathname || "/";
+  if (!base.endsWith("/")) base += "/";
+  return base + String(path || "").replace(/^\//, "");
+}
+
 async function api(path, opts) {
   const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
   if (o.body && typeof o.body === "object") {
     o.headers["Content-Type"] = "application/json";
     o.body = JSON.stringify(o.body);
   }
-  const res = await fetch(path.replace(/^\//, ""), o);
+  const res = await fetch(apiURL(path), o);
   let data = null;
   try { data = await res.json(); } catch (_) { data = null; }
   if (!res.ok) {

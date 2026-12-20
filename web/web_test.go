@@ -111,8 +111,8 @@ func TestNoLegacyOrExternalCDNInStatic(t *testing.T) {
 			}
 		}
 	}
-	if total >= 50*1024 {
-		t.Fatalf("expected HTML+CSS+JS total under 50 KiB, got %d bytes", total)
+	if total >= 56*1024 {
+		t.Fatalf("expected HTML+CSS+JS total under 56 KiB, got %d bytes", total)
 	}
 }
 

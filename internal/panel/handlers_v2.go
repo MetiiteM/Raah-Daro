@@ -12,6 +12,7 @@ import (
 	"raah-daro/internal/doctor"
 	"raah-daro/internal/localproxy"
 	"raah-daro/internal/managed"
+	"raah-daro/internal/ops"
 	"raah-daro/internal/setuplink"
 	"raah-daro/internal/transport"
 	"raah-daro/internal/tunnels"
@@ -541,4 +542,47 @@ func (s *Server) handleSettingsV2(w http.ResponseWriter, r *http.Request) {
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// handleSystemCapabilities serves GET/POST /api/v1/system/capabilities for 1-click CAP_NET_RAW enablement.
+func (s *Server) handleSystemCapabilities(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.requireAuth(w, r) {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		ok, detail := ops.CheckRawCapabilities()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"enabled": ok,
+			"status":  map[bool]string{true: "ENABLED", false: "MISSING"}[ok],
+			"detail":  detail,
+		})
+	case http.MethodPost:
+		if !s.controlsEnabled() {
+			writeJSONError(w, http.StatusMethodNotAllowed, "panel controls are disabled (read-only)")
+			return
+		}
+		err := ops.EnableRawCapabilities(
+			ops.ResolveRaahDaroBinary(),
+			[]string{
+				"/etc/systemd/system/raah-daro.service",
+				"/etc/systemd/system/raah-daro-panel.service",
+			},
+		)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		ok, detail := ops.CheckRawCapabilities()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"applied": true,
+			"enabled": ok,
+			"status":  map[bool]string{true: "ENABLED", false: "MISSING"}[ok],
+			"detail":  detail,
+		})
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST")
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }

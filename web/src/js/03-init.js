@@ -116,7 +116,14 @@ function bindEvents() {
   $("btn-refresh-tunnels").addEventListener("click", loadAll);
   $("btn-coord-start").addEventListener("click", async function () {
     try {
-      const snap = await api("/api/v1/test/start", { method: "POST", body: { host: $("coord-host-ip").value.trim() } });
+      const snap = await api("/api/v1/test/start", {
+        method: "POST",
+        body: {
+          host: $("coord-host-ip").value.trim(),
+          depth: $("coord-depth").value,
+          direction_scope: $("coord-scope").value
+        }
+      });
       renderCoordSnapshot(snap);
       connectCoordSSE();
     } catch (e) { toast(e.message, "err"); }

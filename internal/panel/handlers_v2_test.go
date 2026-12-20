@@ -145,3 +145,48 @@ func TestListTunnelsV2MergesLiveTelemetry(t *testing.T) {
 		}
 	}
 }
+
+func TestV2TestStatusDepthAndCapabilities(t *testing.T) {
+	backend := newFakeInteractiveBackend()
+	srv, err := NewServer(Config{
+		DataDir:        t.TempDir(),
+		ListenAddr:     "127.0.0.1:0",
+		Backend:        backend,
+		ControlBackend: backend,
+		TLSMode:        TLSModeOff,
+		EnableControls: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.buildMux()
+
+	// 1. GET /api/v1/test/status
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/test/status", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/test/status status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// 2. POST /api/v1/test/start with depth + direction_scope
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/test/start", strings.NewReader(`{"host":"127.0.0.1","bind":"127.0.0.1","depth":"quick","direction_scope":"reverse"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"depth":"quick"`) || !strings.Contains(w.Body.String(), `"direction_scope":"reverse"`) {
+		t.Fatalf("POST /api/v1/test/start status=%d body=%s", w.Code, w.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/test/stop", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	// 3. GET /api/v1/system/capabilities
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/system/capabilities", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status"`) {
+		t.Fatalf("GET /api/v1/system/capabilities status=%d body=%s", w.Code, w.Body.String())
+	}
+}

@@ -69,9 +69,11 @@ func (s *Server) coordinatorStatus(_ context.Context, _ *http.Request) (any, err
 
 func (s *Server) coordinatorStart(_ context.Context, w http.ResponseWriter, r *http.Request) (any, int, error) {
 	var req struct {
-		Host string `json:"host,omitempty"`
-		Bind string `json:"bind,omitempty"`
-		Port int    `json:"port,omitempty"`
+		Host           string `json:"host,omitempty"`
+		Bind           string `json:"bind,omitempty"`
+		Port           int    `json:"port,omitempty"`
+		Depth          string `json:"depth,omitempty"`
+		DirectionScope string `json:"direction_scope,omitempty"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
 		if err := decodeControlJSON(w, r, &req); err != nil {
@@ -95,9 +97,11 @@ func (s *Server) coordinatorStart(_ context.Context, w http.ResponseWriter, r *h
 	}
 	pubHost := resolveCoordinatorPublicHost(req.Host, r.Host, bind)
 	coord, err := linktest.StartCoordinator(context.Background(), linktest.CoordinatorConfig{
-		BindAddr:   bind,
-		PublicHost: pubHost,
-		Port:       req.Port,
+		BindAddr:       bind,
+		PublicHost:     pubHost,
+		Port:           req.Port,
+		Depth:          req.Depth,
+		DirectionScope: req.DirectionScope,
 	})
 	if err != nil {
 		return nil, http.StatusBadRequest, err
@@ -248,6 +252,9 @@ func (s *Server) handleCoordinatorStream(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
 
 	ch, unsub := s.coord.subscribe()
 	defer unsub()

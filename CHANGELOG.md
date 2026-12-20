@@ -2,6 +2,29 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v2.0.2 — Live Test Fixes: Panel Provisioning, 1-Click CAP_NET_RAW, Resilient SSE & Sustained Speed
+
+### Fixed & Added
+1. **Auto-Provision `raah-daro-panel.service` (`internal/panel/provision.go`, `internal/menu/manage.go`)**:
+   - `[3] Manage -> [3] Web Panel -> [1] Enable / Restart Panel Service` now idempotently initializes `panel-config.json`, `/etc/raah-daro/panel.env`, and `/etc/systemd/system/raah-daro-panel.service` (with `CAP_NET_RAW CAP_NET_ADMIN`), reloads/restarts systemd, and prints the full clickable URL, username, and generated password.
+2. **1-Click `CAP_NET_RAW` & `CAP_NET_ADMIN` Enablement (`internal/ops/caps.go`, `internal/panel/handlers_v2.go`, `internal/menu/manage.go`)**:
+   - Added `CheckRawCapabilities()` and `EnableRawCapabilities(binaryPath, unitPaths)` + `EnsureUnitRawCapabilities`.
+   - Exposed in CLI (`[3] Manage -> [7] System` + inline prompt in Connection Test) and Web Panel (`Settings -> Backup & System` button calling `POST /api/v1/system/capabilities` with live `ENABLED`/`MISSING` badge).
+3. **Resilient Live Dual-Sync SSE + Polling Fallback (`web/src/js/01-core.js`, `02-views.js`, `internal/panel/server.go`, `handlers_coordinator.go`)**:
+   - Registered `GET /api/v1/test/status`, flushed SSE headers/comments immediately with `X-Accel-Buffering: no`.
+   - Fixed secret base-path URL resolution (`apiURL`), added `{ withCredentials: true }`, immediate status fetch on tab open, and automatic `1000ms` polling fallback if SSE drops while active.
+4. **Selectable Test Depth & Direction Scope (`internal/linktest/coordinator.go`, `handlers_coordinator.go`, CLI, Web Panel)**:
+   - Added `Depth` (`quick`: 3 pings / no speed, `standard`: 6 pings / 3s speed, `deep`: 10 pings / 6s speed) and `DirectionScope` (`both` | `reverse` | `direct`), forwarded to Kharej in `run_reverse` wire messages.
+5. **Real Sustained Speed, Zero Contradictory `DOWN` Scores & Richer Table (`coordinator.go`, `coordinator_render.go`, `02-views.js`)**:
+   - Replaced artificial `512 KB` payload ceiling with `64 MB` safety ceiling + true time-bounded streaming (`SpeedDuration`).
+   - Enforced `Score = 0` invariant on `DOWN`/`SKIPPED` and classified ping-ok/speed-timeout as `UNSTABLE` with clear reason.
+   - Added `Iran <-> Kharej` IPs, `Depth`, `Scope`, `Elapsed`, `UP/DOWN` legend, and `NOTE / REASON` column.
+6. **Asymmetric / Fake-TCP Visibility (`setup.go`, `02-views.js`, `coordinator.go`)**:
+   - Labeled `asymmetric-quic` as `asymmetric-quic (Fake-TCP / Asymmetric Spoof)` with `wire_profile` (`fake-tcp` | `udp`) selector in Web Panel `+ New Tunnel` modal, and explicit `needs CAP_NET_RAW` reason when skipped.
+
+### Verified
+- Added `TestProvisionPanelServiceCreatesConfigEnvAndUnit`, `TestEnsureUnitRawCapabilitiesIdempotent`, `TestDepthAndDirectionScopePresets`, `TestRendererShowsIPsDepthLegendAndNoteColumn`, and `TestV2TestStatusDepthAndCapabilities`.
+
 ## v2.0.1 — Hotfix: Auto-Preserve Data Ownership & Ignore Stale `daemon.env` Flags
 
 ### Fixed

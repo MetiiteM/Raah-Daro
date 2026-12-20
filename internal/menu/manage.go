@@ -3,6 +3,7 @@ package menu
 import (
 	"context"
 	"fmt"
+	"net"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"raah-daro/internal/doctor"
 	"raah-daro/internal/linktest"
 	"raah-daro/internal/localproxy"
+	"raah-daro/internal/ops"
 	"raah-daro/internal/panel"
 	"raah-daro/internal/setuplink"
 	"raah-daro/internal/store"
@@ -299,13 +301,38 @@ func (m *Menu) manageConnectionTest(ctx context.Context) bool {
 	renderer := linktest.NewCoordinatorRenderer(m.out, m.opts.ClearScreen)
 	switch strings.TrimSpace(c) {
 	case "1":
+		rawOK, _ := ops.CheckRawCapabilities()
+		if !rawOK {
+			if ok, _ := m.promptConfirm("CAP_NET_RAW is off (asymmetric-quic & icmp will be skipped). Enable now?", true); ok {
+				if err := ops.EnableRawCapabilities(ops.ResolveRaahDaroBinary(), []string{
+					"/etc/systemd/system/" + m.opts.ServiceName + ".service",
+					"/etc/systemd/system/" + m.opts.PanelServiceName + ".service",
+				}); err != nil {
+					m.warn("CAP_NET_RAW setup failed: " + err.Error())
+				} else {
+					m.ok("CAP_NET_RAW / CAP_NET_ADMIN enabled.")
+				}
+			}
+		}
+		depth, _ := m.promptChoice("Test depth", []MenuChoice{
+			{Key: "quick", Label: "Quick (~15s: 3 pings, no speed burst)"},
+			{Key: "standard", Label: "Standard (~45s: 6 pings + 3s speed)", IsDefault: true},
+			{Key: "deep", Label: "Deep (~2m: 10 pings + 6s sustained speed)"},
+		}, "standard")
+		scope, _ := m.promptChoice("Direction scope", []MenuChoice{
+			{Key: "both", Label: "Both (Reverse + Direct)", IsDefault: true},
+			{Key: "reverse", Label: "Reverse only (Kharej -> Iran)"},
+			{Key: "direct", Label: "Direct only (Iran -> Kharej)"},
+		}, "both")
 		pubHost, err := m.promptLine("Iran public IP for join code", detectPublicHintIP())
 		if err != nil {
 			return m.handleErr(err)
 		}
 		coord, err := linktest.StartCoordinator(ctx, linktest.CoordinatorConfig{
-			BindAddr:   "0.0.0.0",
-			PublicHost: strings.TrimSpace(pubHost),
+			BindAddr:       "0.0.0.0",
+			PublicHost:     strings.TrimSpace(pubHost),
+			Depth:          depth,
+			DirectionScope: scope,
 		})
 		if err != nil {
 			m.errMsg(err.Error())
@@ -376,15 +403,51 @@ func (m *Menu) manageWebPanel() bool {
 	}
 	switch strings.TrimSpace(c) {
 	case "1":
+		portStr, _ := m.promptLine("Panel listen port", "55495")
+		port, _ := strconv.Atoi(strings.TrimSpace(portStr))
+		if port <= 0 || port > 65535 {
+			port = 55495
+		}
+		user, _ := m.promptLine("Admin username", "admin")
+		pass, _ := m.secretLine("Admin password (blank to auto-generate)")
+		res, perr := panel.ProvisionPanelService(panel.ProvisionOptions{
+			DataDir:    m.opts.DataDir,
+			EnvPath:    m.opts.PanelEnvFile,
+			UnitPath:   "/etc/systemd/system/" + m.opts.PanelServiceName + ".service",
+			BinaryPath: ops.ResolveRaahDaroBinary(),
+			Port:       port,
+			Username:   user,
+			Password:   pass,
+		})
+		if perr != nil {
+			m.errMsg("Panel provisioning failed: " + perr.Error())
+			m.pause()
+			return false
+		}
+		syncDataDirOwner(m.opts.DataDir)
 		if m.svc != nil && m.svc.Available() {
+			_ = m.svc.Control("daemon-reload", m.opts.PanelServiceName)
 			_ = m.svc.Control("enable", m.opts.PanelServiceName)
 			if e := m.svc.Control("restart", m.opts.PanelServiceName); e != nil {
 				m.errMsg(e.Error())
 			} else {
-				m.ok("Panel service enabled and restarted.")
+				m.ok("Panel service active: " + m.svc.IsActive(m.opts.PanelServiceName))
 			}
 		} else {
 			m.info("systemctl unavailable. Run: rd panel --dir " + m.opts.DataDir)
+		}
+		host := detectPublicHintIP()
+		if host == "" {
+			host = "YOUR_SERVER_IP"
+		}
+		_, pPort, _ := net.SplitHostPort(res.ListenAddr)
+		if pPort == "" {
+			pPort = strconv.Itoa(port)
+		}
+		m.ok(fmt.Sprintf("URL      : http://%s:%s%s/", host, pPort, strings.TrimSuffix(res.BasePath, "/")))
+		m.ok("Username : " + res.Username)
+		if res.Password != "" {
+			m.ok("Password : " + res.Password)
 		}
 		m.pause()
 	case "2":
@@ -567,19 +630,45 @@ func (m *Menu) manageSystem(ctx context.Context) bool {
 	m.clearScreen()
 	m.renderSectionTitle("S", "System", "Kernel · Xray sync · Migration · Logs · Service")
 	m.println()
-	m.renderItem("1", "Migrate Legacy daemon.env -> tunnels.yaml", "non-destructive one-time import")
-	m.renderItem("2", "Restart Tunnel Daemon", "")
-	m.renderItem("3", "Stop Tunnel Daemon", "")
-	m.renderItem("4", "View Daemon Logs", "")
-	m.renderItem("5", "Kernel BBR & Xray Sync Hints", "")
+	rawOK, rawDetail := ops.CheckRawCapabilities()
+	capLabel := m.p().amber("MISSING")
+	if rawOK {
+		capLabel = m.p().emerald("ENABLED")
+	}
+	m.printf("  CAP_NET_RAW: %s  %s\n\n", capLabel, m.p().muted(rawDetail))
+	m.renderItem("1", "Enable CAP_NET_RAW / CAP_NET_ADMIN (1-Click)", "unlock asymmetric-quic, icmp & l3tun")
+	m.renderItem("2", "Migrate Legacy daemon.env -> tunnels.yaml", "non-destructive one-time import")
+	m.renderItem("3", "Restart Tunnel Daemon", "")
+	m.renderItem("4", "Stop Tunnel Daemon", "")
+	m.renderItem("5", "View Daemon Logs", "")
+	m.renderItem("6", "Kernel BBR & Xray Sync Hints", "")
 	m.renderItem("0", "Back", "")
 	m.println()
-	c, err := m.promptLine("Select [0-5]", "0")
+	c, err := m.promptLine("Select [0-6]", "0")
 	if err != nil {
 		return m.handleErr(err)
 	}
 	switch strings.TrimSpace(c) {
 	case "1":
+		if err := ops.EnableRawCapabilities(ops.ResolveRaahDaroBinary(), []string{
+			"/etc/systemd/system/" + m.opts.ServiceName + ".service",
+			"/etc/systemd/system/" + m.opts.PanelServiceName + ".service",
+		}); err != nil {
+			m.errMsg(err.Error())
+		} else {
+			if m.svc != nil && m.svc.Available() {
+				_ = m.svc.Control("daemon-reload", m.opts.ServiceName)
+				if m.svc.IsActive(m.opts.ServiceName) == "active" {
+					_ = m.svc.Control("restart", m.opts.ServiceName)
+				}
+				if m.svc.IsActive(m.opts.PanelServiceName) == "active" {
+					_ = m.svc.Control("restart", m.opts.PanelServiceName)
+				}
+			}
+			m.ok("CAP_NET_RAW / CAP_NET_ADMIN enabled on binary & systemd units.")
+		}
+		m.pause()
+	case "2":
 		p, migrated, merr := MigrateLegacyDaemonEnv(m.opts.DataDir, m.opts.EnvFile)
 		if merr != nil {
 			m.errMsg(merr.Error())
@@ -589,7 +678,7 @@ func (m *Menu) manageSystem(ctx context.Context) bool {
 			m.ok(fmt.Sprintf("Migrated legacy daemon.env -> %q (%s -> %s)", p.Name, p.Direction, p.Endpoint))
 		}
 		m.pause()
-	case "2":
+	case "3":
 		if m.svc != nil && m.svc.Available() {
 			if e := m.svc.Control("restart", m.opts.ServiceName); e != nil {
 				m.errMsg(e.Error())
@@ -600,7 +689,7 @@ func (m *Menu) manageSystem(ctx context.Context) bool {
 			m.info("systemctl unavailable.")
 		}
 		m.pause()
-	case "3":
+	case "4":
 		if m.svc != nil && m.svc.Available() {
 			_ = m.svc.Control("stop", m.opts.ServiceName)
 			m.ok("Daemon stopped.")
@@ -608,7 +697,7 @@ func (m *Menu) manageSystem(ctx context.Context) bool {
 			m.info("systemctl unavailable.")
 		}
 		m.pause()
-	case "4":
+	case "5":
 		if m.svc != nil && m.svc.Available() {
 			out, jerr := m.svc.JournalTail(m.opts.ServiceName, 40)
 			if jerr != nil {
@@ -619,7 +708,7 @@ func (m *Menu) manageSystem(ctx context.Context) bool {
 			m.info("systemctl unavailable. Use: rd logs --dir " + m.opts.DataDir)
 		}
 		m.pause()
-	case "5":
+	case "6":
 		m.info("Kernel BBR tuning : sudo bash scripts/tune-linux-tunnel.sh")
 		m.info("Xray/3x-ui sync   : sudo rd integrate discover --xray-config /usr/local/etc/xray/config.json")
 		m.info("Update / Uninstall: see install.sh (update | uninstall)")

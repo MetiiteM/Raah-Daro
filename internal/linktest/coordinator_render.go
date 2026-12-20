@@ -141,9 +141,27 @@ func FormatCoordinatorFrame(snap CoordSnapshot, isTTY bool) string {
 	if snap.PeerConnected {
 		peerLabel = "connected"
 	}
+	iranHost := snap.Host
+	if iranHost == "" {
+		iranHost = "iran"
+	}
+	kharejHost := snap.PeerAddr
+	if kharejHost == "" {
+		kharejHost = "waiting"
+	}
+	depth := snap.Depth
+	if depth == "" {
+		depth = "standard"
+	}
+	scope := snap.DirectionScope
+	if scope == "" {
+		scope = "both"
+	}
 	bar := progressBar(snap.Percent, 20)
-	fmt.Fprintf(&b, "RAAH-DARO v2 CONNECTION TEST  |  Phase: %-14s  |  Peer: %-9s\n", snap.Phase, peerLabel)
-	fmt.Fprintf(&b, "Progress: [%s] %3d%%\n", bar, snap.Percent)
+	fmt.Fprintf(&b, "RAAH-DARO v2 CONNECTION TEST  |  %s <-> %s\n", iranHost, kharejHost)
+	fmt.Fprintf(&b, "Phase: %-12s | Peer: %-9s | Depth: %-8s | Scope: %-7s | Elapsed: %ds\n",
+		snap.Phase, peerLabel, depth, scope, snap.ElapsedSec)
+	fmt.Fprintf(&b, "Progress: [%s] %3d%%   (UP = Dialer->Listener, DOWN = Listener->Dialer)\n", bar, snap.Percent)
 	if snap.JoinCommand != "" && !snap.PeerConnected {
 		fmt.Fprintf(&b, "Join on Kharej: %s\n", snap.JoinCommand)
 	}
@@ -176,9 +194,9 @@ func FormatCoordinatorFrame(snap CoordSnapshot, isTTY bool) string {
 }
 
 func writeCoordTable(b *strings.Builder, rows []CoordRow) {
-	fmt.Fprintf(b, "  %-16s %-9s %7s %7s %6s %8s %8s %5s\n",
-		"PROTOCOL", "STATUS", "RTT", "JITTER", "LOSS", "UP", "DOWN", "SCORE")
-	fmt.Fprintf(b, "  %s\n", strings.Repeat("-", 74))
+	fmt.Fprintf(b, "  %-16s %-9s %7s %7s %6s %8s %8s %5s  %s\n",
+		"PROTOCOL", "STATUS", "RTT", "JITTER", "LOSS", "UP", "DOWN", "SCORE", "NOTE / REASON")
+	fmt.Fprintf(b, "  %s\n", strings.Repeat("-", 98))
 	if len(rows) == 0 {
 		b.WriteString("  (waiting for measurements)\n")
 		return
@@ -196,7 +214,18 @@ func writeCoordTable(b *strings.Builder, rows []CoordRow) {
 		if row.DownMbps > 0 {
 			dn = fmt.Sprintf("%.1fM", row.DownMbps)
 		}
-		fmt.Fprintf(b, "  %-16s %-9s %7s %7s %6s %8s %8s %5d\n",
-			row.Protocol, row.Status, rtt, jit, loss, up, dn, row.Score)
+		note := strings.TrimSpace(row.Detail)
+		if note == "" {
+			switch row.Status {
+			case "OK":
+				note = "ok"
+			case "DOWN":
+				note = "unreachable"
+			case "SKIPPED":
+				note = "skipped"
+			}
+		}
+		fmt.Fprintf(b, "  %-16s %-9s %7s %7s %6s %8s %8s %5d  %s\n",
+			row.Protocol, row.Status, rtt, jit, loss, up, dn, row.Score, note)
 	}
 }

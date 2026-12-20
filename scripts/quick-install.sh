@@ -33,6 +33,8 @@ Description=Raah-Daro Resilient Tunnel Daemon
 Documentation=https://github.com/raah-daro
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple

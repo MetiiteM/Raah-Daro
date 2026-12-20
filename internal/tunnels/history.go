@@ -30,9 +30,11 @@ func ReplaceFile(path string, raw []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
+	SyncFileOwner(f.Name())
 	if e = os.Rename(f.Name(), path); e != nil {
 		return e
 	}
+	SyncFileOwner(path)
 	if dir, err := os.Open(filepath.Dir(path)); err == nil {
 		_ = dir.Sync()
 		_ = dir.Close()

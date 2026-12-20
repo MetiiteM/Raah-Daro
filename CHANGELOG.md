@@ -2,6 +2,19 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v2.0.1 — Hotfix: Auto-Preserve Data Ownership & Ignore Stale `daemon.env` Flags
+
+### Fixed
+- **Root-to-`raah-daro` Ownership Bug (`internal/tunnels/own_unix.go`, `history.go`, `internal/setuplink/bootstrap.go`, `cmd/raah-daro/cmd_operator.go`, `internal/menu/setup.go`, `manage.go`)**:
+  - When `sudo rd` or `sudo rd addtunnel` wrote `tunnels.yaml`, `tunnels.yaml.bak`, `peers.json`, or `bootstrap_tokens.json` as `root`, the non-root `raah-daro` systemd daemon failed with `permission denied`.
+  - `tunnels.ReplaceFile`, `saveBootstrapLocked`, `runAddTunnel`, `runSetupIran`, `runSetupKharej`, and `manageTunnels` import now automatically preserve the data directory's non-root ownership (`raah-daro:raah-daro`).
+- **Stale `daemon.env` Flags Ignored When `tunnels.yaml` Exists (`cmd/raah-daro/cmd_daemon.go`)**:
+  - Upgrading from v1 left old colliding flags (e.g. duplicate `TCP/8252`) in `/etc/raah-daro/daemon.env`, crash-looping the daemon before reading `tunnels.yaml`.
+  - When `tunnels.yaml` is present, legacy listener/connect flags are now ignored with a clear notice so `tunnels.yaml` is truly the sole source of truth.
+- **Optional `EnvironmentFile` & Updated Error Hints (`deploy/raah-daro.service`, `install.sh`, `scripts/quick-install.sh`, `cmd_daemon.go`)**:
+  - Changed `EnvironmentFile=-/etc/raah-daro/daemon.env` (optional) across all three files so removing `daemon.env` never blocks systemd startup.
+  - Replaced obsolete `[2] Service & Endpoints` daemon error hints with `[1] Setup Iran` / `[2] Setup Kharej`.
+
 ## v2.0.0 — Clean-Slate Rebuild (Unified Engine, 5-File CLI & Featherweight 49 KiB Web Panel)
 
 ### Highlights

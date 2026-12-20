@@ -16,7 +16,7 @@ StateDirectoryMode=0700
 
 # Set RAAH_DARO_ARGS in /etc/raah-daro/daemon.env (no default session port)
 Environment=GOMEMLIMIT=200MiB
-EnvironmentFile=/etc/raah-daro/daemon.env
+EnvironmentFile=-/etc/raah-daro/daemon.env
 ExecStart=/usr/local/bin/raah-daro daemon --dir /var/lib/raah-daro $RAAH_DARO_ARGS
 
 Restart=on-failure

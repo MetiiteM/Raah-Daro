@@ -89,6 +89,7 @@ func runAddTunnel(args []string) error {
 	if err != nil {
 		return err
 	}
+	menu.SyncDataDirOwner(*dir)
 	fmt.Printf("Added tunnel %q (%s -> %s)\n", p.Name, p.Direction, p.Endpoint)
 	if env.PeerNodeID != "" {
 		fmt.Printf("Trusted peer Ed25519 node_id=%s\n", env.PeerNodeID)

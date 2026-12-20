@@ -884,6 +884,14 @@ func runDaemon(args []string) {
 		}
 	}
 	legacy := *listenAddr != "" || *listenWSS != "" || *listenH2 != "" || *listenQUIC != "" || *listenAsym != "" || *listenUDPObfs != "" || len(connectAddrs) > 0
+	// In v2.0, tunnels.yaml is the sole source of truth: ignore stale legacy daemon.env flags when tunnels.yaml exists.
+	if legacy && *profiles != "" {
+		fmt.Fprintf(os.Stderr, "Notice: ignoring legacy listener/connect flags because %s is present (tunnels.yaml is the sole source of truth).\n", *profiles)
+		*listenAddr, *listenWSS, *listenH2, *listenSplitHTTP = "", "", "", ""
+		*listenQUIC, *listenUDPObfs, *listenAsym = "", "", ""
+		connectAddrs = nil
+		legacy = false
+	}
 	if !legacy && *profiles != "" {
 		if _, err := tunnels.Load(*profiles); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -891,16 +899,13 @@ func runDaemon(args []string) {
 		}
 	}
 	if !legacy && *profiles == "" {
-		fmt.Fprintln(os.Stderr, "Error: no tunnel endpoints configured (at least one listener or --connect is required).")
-		fmt.Fprintln(os.Stderr, "Run 'sudo rd' and open [2] Service & Endpoints (recommended: Reverse mode with ports 19443/19444/19445).")
-		fmt.Fprintln(os.Stderr, "Example:")
-		fmt.Fprintln(os.Stderr, "  raah-daro daemon --dir ./node-iran --listen 0.0.0.0:19443 --listen-wss 0.0.0.0:19444/rd-ws --listen-quic 0.0.0.0:19445")
-		fmt.Fprintln(os.Stderr, "  raah-daro daemon --dir ./node-kharej --connect 198.51.100.10:19443,wss://198.51.100.10:19444/rd-ws,quic://198.51.100.10:19445")
+		fmt.Fprintln(os.Stderr, "Error: no tunnels configured in tunnels.yaml.")
+		fmt.Fprintln(os.Stderr, "Run 'sudo rd' and choose [1] Setup Iran or [2] Setup Kharej (or 'sudo rd addtunnel rd://...').")
 		os.Exit(2)
 	}
 	if err := validateDaemonDuplicatePorts(*listenAddr, *listenWSS, *listenH2, *listenSplitHTTP, *listenQUIC, *listenUDPObfs, *listenAsym); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		fmt.Fprintln(os.Stderr, "Fix it by running 'sudo rd' -> [2] Service & Endpoints and assigning a unique port to each listener.")
+		fmt.Fprintln(os.Stderr, "Fix it by running 'sudo rd' -> [3] Manage -> [7] System -> Migrate Legacy daemon.env, then clear /etc/raah-daro/daemon.env.")
 		os.Exit(2)
 	}
 

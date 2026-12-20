@@ -300,6 +300,7 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		m.pause()
 		return false
 	}
+	syncDataDirOwner(m.opts.DataDir)
 	if err := m.saveProfileAtomic(prof); err != nil {
 		m.errMsg("Save tunnels.yaml failed: " + err.Error())
 		m.pause()
@@ -331,6 +332,7 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		m.pause()
 		return false
 	}
+	syncDataDirOwner(m.opts.DataDir)
 
 	m.println()
 	m.ok(fmt.Sprintf("Saved %q to tunnels.yaml (%s · %s)", prof.Name, prof.Direction, proto))
@@ -381,6 +383,7 @@ func (m *Menu) runSetupKharej(ctx context.Context) bool {
 		m.pause()
 		return false
 	}
+	syncDataDirOwner(m.opts.DataDir)
 	m.ok(fmt.Sprintf("Synced tunnel %q (%s -> %s)", prof.Name, prof.Direction, prof.Endpoint))
 	if env.PeerNodeID != "" {
 		m.ok("Trusted Iran Ed25519 peer: " + shortHex(env.PeerNodeID, 12))

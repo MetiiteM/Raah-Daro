@@ -153,6 +153,7 @@ func (m *Menu) manageTunnels(ctx context.Context) bool {
 			if prof, _, aErr := setuplink.ApplyBundle(ctx, m.opts.DataDir, m.opts.SocketPath, link, "secondary"); aErr != nil {
 				m.errMsg(aErr.Error())
 			} else {
+				syncDataDirOwner(m.opts.DataDir)
 				m.ok(fmt.Sprintf("Imported %q (%s -> %s)", prof.Name, prof.Direction, prof.Endpoint))
 				m.info("Handshake: " + tunnels.VerifyTunnelHandshake(ctx, m.opts.DataDir, prof, m.daemonOnline(ctx)).String())
 			}

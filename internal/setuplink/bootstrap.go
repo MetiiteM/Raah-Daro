@@ -105,7 +105,12 @@ func saveBootstrapLocked(path string, list []BootstrapRecord) error {
 		return err
 	}
 	_ = os.Chmod(tmp, 0600)
-	return os.Rename(tmp, path)
+	tunnels.SyncFileOwner(tmp)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	tunnels.SyncFileOwner(path)
+	return nil
 }
 
 // IssueBootstrapToken generates a 128-bit single-use token, persists only its SHA-256 hash

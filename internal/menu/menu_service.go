@@ -16,6 +16,7 @@ import (
 	"raah-daro/internal/forwarder"
 	"raah-daro/internal/logs"
 	"raah-daro/internal/panel"
+	"raah-daro/internal/peer"
 	"raah-daro/internal/perf"
 	"raah-daro/internal/stealth"
 	"raah-daro/internal/store"
@@ -163,8 +164,24 @@ func (m *Menu) actionConfigureEndpoints() bool {
 	cur := ParseDaemonArgs(existing["RAAH_DARO_ARGS"])
 
 	m.renderActionBanner("Configure Tunnel Endpoints", m.opts.EnvFile)
-	m.info("Press Enter to keep current value; enter '-' to explicitly clear a field.")
-	m.println()
+
+	nodeRole := "primary"
+	if id, iErr := store.LoadIdentity(m.opts.DataDir); iErr == nil && id != nil && id.Role != "" {
+		nodeRole = strings.ToLower(strings.TrimSpace(id.Role))
+	}
+	pairedPeerIP := ""
+	if ps, pErr := peer.NewStore(m.opts.DataDir); pErr == nil {
+		for _, p := range ps.ListPeers() {
+			if addr := strings.TrimSpace(p.LastAddress); addr != "" {
+				if h, _, splitErr := net.SplitHostPort(addr); splitErr == nil {
+					pairedPeerIP = h
+				} else {
+					pairedPeerIP = addr
+				}
+				break
+			}
+		}
+	}
 
 	readOptional := func(label, prev string) (string, bool) {
 		v, err := m.promptLine(label, prev)
@@ -177,33 +194,129 @@ func (m *Menu) actionConfigureEndpoints() bool {
 		return strings.TrimSpace(v), false
 	}
 
+	readPort := func(label string, defPort int) (int, bool, error) {
+		s, err := m.promptLine(label, strconv.Itoa(defPort))
+		if err != nil {
+			return 0, true, nil
+		}
+		s = strings.TrimSpace(s)
+		if s == "" || s == "-" {
+			return 0, false, nil
+		}
+		n, pErr := strconv.Atoi(s)
+		if pErr != nil || n < 0 || n > 65535 {
+			return 0, false, fmt.Errorf("invalid port %q (expected 0 to skip, or 1-65535)", s)
+		}
+		return n, false, nil
+	}
+
+	modeChoice, mErr := m.promptChoice("Select Tunnel Mode (this node role: "+nodeRole+")", []MenuChoice{
+		{Key: "reverse", Label: "Reverse (Recommended) — Iran listens on separated ports; Abroad connects out", IsDefault: true},
+		{Key: "direct", Label: "Direct — Abroad listens on separated ports; Iran connects out"},
+		{Key: "advanced", Label: "Advanced — Edit raw --listen / --connect flags manually"},
+	}, "reverse")
+	if mErr != nil {
+		return true
+	}
+
 	var eof bool
-	cur.Listen, eof = readOptional("TCP-TLS listen bind (e.g. 0.0.0.0:19443)", cur.Listen)
-	if eof {
-		return true
-	}
-	cur.ListenWSS, eof = readOptional("WSS-TLS listen bind (e.g. 0.0.0.0:19444/rd-ws)", cur.ListenWSS)
-	if eof {
-		return true
-	}
-	cur.ListenQUIC, eof = readOptional("QUIC mTLS UDP listen bind (e.g. 0.0.0.0:19445, blank to skip)", cur.ListenQUIC)
-	if eof {
-		return true
-	}
-	connStr, eof := readOptional("Outbound --connect endpoints (comma-separated, e.g. 198.51.100.10:19443,wss://198.51.100.10:19444/rd-ws,quic://198.51.100.10:19445)", strings.Join(cur.Connect, ","))
-	if eof {
-		return true
-	}
-	cur.Connect = nil
-	for _, part := range strings.Split(connStr, ",") {
-		if t := strings.TrimSpace(part); t != "" {
-			cur.Connect = append(cur.Connect, t)
+	switch modeChoice {
+	case "reverse", "direct":
+		isListener := (modeChoice == "reverse" && nodeRole == "primary") || (modeChoice == "direct" && nodeRole == "secondary")
+		if isListener {
+			m.info(fmt.Sprintf("Role %s in %s mode: this server ONLY LISTENS on separate ports (no --connect).", nodeRole, modeChoice))
+		} else {
+			m.info(fmt.Sprintf("Role %s in %s mode: this server ONLY CONNECTS out (no open inbound ports needed).", nodeRole, modeChoice))
+		}
+		tcpPort, q1, pErr := readPort("TCP-TLS port", DefaultReverseTCPPort)
+		if q1 {
+			return true
+		}
+		if pErr != nil {
+			m.errMsg(pErr.Error())
+			return false
+		}
+		wssPort, q2, pErr := readPort("WSS-TLS port", DefaultReverseWSSPort)
+		if q2 {
+			return true
+		}
+		if pErr != nil {
+			m.errMsg(pErr.Error())
+			return false
+		}
+		quicPort, q3, pErr := readPort("QUIC UDP port (0 to skip)", DefaultReverseQUICPort)
+		if q3 {
+			return true
+		}
+		if pErr != nil {
+			m.errMsg(pErr.Error())
+			return false
+		}
+		peerIP := ""
+		if !isListener {
+			peerIP = pairedPeerIP
+			if peerIP == "" {
+				peerIP, eof = readOptional("Remote server IP/hostname (not found in peers.json)", "")
+				if eof {
+					return true
+				}
+			} else {
+				m.ok("Auto-detected paired remote IP from peers.json: " + peerIP)
+			}
+		}
+		built, bErr := BuildRoleAwareDaemonArgs(modeChoice, nodeRole, peerIP, tcpPort, wssPort, quicPort, cur)
+		if bErr != nil {
+			m.errMsg("Pre-flight error: " + bErr.Error())
+			return false
+		}
+		cur = built
+
+	default:
+		m.info("Press Enter to keep current value; enter '-' to explicitly clear a field.")
+		m.println()
+		cur.Listen, eof = readOptional("TCP-TLS listen bind (e.g. 0.0.0.0:19443)", cur.Listen)
+		if eof {
+			return true
+		}
+		cur.ListenWSS, eof = readOptional("WSS-TLS listen bind (e.g. 0.0.0.0:19444/rd-ws)", cur.ListenWSS)
+		if eof {
+			return true
+		}
+		cur.ListenQUIC, eof = readOptional("QUIC mTLS UDP listen bind (e.g. 0.0.0.0:19445, blank to skip)", cur.ListenQUIC)
+		if eof {
+			return true
+		}
+		connStr, eof := readOptional("Outbound --connect endpoints (comma-separated, e.g. 198.51.100.10:19443,wss://198.51.100.10:19444/rd-ws,quic://198.51.100.10:19445)", strings.Join(cur.Connect, ","))
+		if eof {
+			return true
+		}
+		cur.Connect = nil
+		for _, part := range strings.Split(connStr, ",") {
+			if t := strings.TrimSpace(part); t != "" {
+				cur.Connect = append(cur.Connect, t)
+			}
 		}
 	}
 
-	if cur.Listen == "" && cur.ListenWSS == "" && cur.ListenQUIC == "" && len(cur.Connect) == 0 {
-		m.errMsg("Error: at least one of listen, listen-wss, listen-quic, or connect must be configured.")
+	if vErr := ValidateDaemonArgsPorts(cur); vErr != nil {
+		m.errMsg("Pre-flight validation failed: " + vErr.Error())
 		return false
+	}
+
+	// Host-level port availability probe (warn/confirm only if not already held by raah-daro itself).
+	if conflicts := ProbeLocalBindAvailability(cur); len(conflicts) > 0 {
+		m.warn("Pre-flight port probe found occupied local port(s):")
+		for _, c := range conflicts {
+			m.printf("    - %s\n", c)
+		}
+		cont, cErr := m.promptConfirm("Continue saving anyway? (Safe only if held by the currently running raah-daro daemon)", false)
+		if cErr != nil {
+			return true
+		}
+		if !cont {
+			m.info("Aborted saving " + m.opts.EnvFile + ". Choose free ports and try again.")
+			return false
+		}
 	}
 
 	stealthChoices := []MenuChoice{
@@ -337,12 +450,20 @@ func (m *Menu) actionConfigureEndpoints() bool {
 	m.printf("    New RAAH_DARO_ARGS: %s\n", m.t().muted(existing["RAAH_DARO_ARGS"]))
 
 	if m.svc != nil && m.svc.Available() {
-		restartNow, cerr := m.promptConfirm("Restart "+m.opts.ServiceName+" now to apply?", false)
+		restartNow, cerr := m.promptConfirm("Enable & restart "+m.opts.ServiceName+" now to apply?", true)
 		if cerr != nil {
 			return true
 		}
 		if restartNow {
+			_ = m.svc.Control("enable", m.opts.ServiceName)
 			m.actionControlService("restart", m.opts.ServiceName)
+			time.Sleep(800 * time.Millisecond)
+			st := m.svc.IsActive(m.opts.ServiceName)
+			if st == "active" {
+				m.ok(fmt.Sprintf("%s is LIVE (state: active).", m.opts.ServiceName))
+			} else {
+				m.errMsg(fmt.Sprintf("%s did not stay active (state: %s). Check: journalctl -u %s -n 30 --no-pager", m.opts.ServiceName, st, m.opts.ServiceName))
+			}
 		}
 	}
 	return false

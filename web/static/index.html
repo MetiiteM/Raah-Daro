@@ -233,6 +233,21 @@
         </div>
       </header>
 
+      <!-- Actionable Offline Diagnostic Card (auto-hidden when daemon is running) -->
+      <div id="offline-diag-card" class="panel-box hidden" role="alert" style="margin:0 0 16px;border-color:var(--bad, #ef4444);">
+        <div class="panel-head">
+          <h2 class="panel-title" id="offline-diag-title">دیمن تانل آفلاین است</h2>
+          <span class="badge badge-bad mono ltr-val" id="offline-diag-reason">service_stopped</span>
+        </div>
+        <div class="panel-body">
+          <p id="offline-diag-summary" style="margin:0 0 8px;"></p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <code class="mono ltr-val" id="offline-diag-cmd" style="padding:4px 8px;border-radius:6px;background:rgba(148,163,184,0.14);">sudo rd</code>
+            <span class="badge badge-muted mono ltr-val" id="offline-diag-source">—</span>
+          </div>
+        </div>
+      </div>
+
       <main id="main-content" class="canvas" tabindex="-1">
         <!-- Global Status / Error Strip -->
         <div id="global-loading-bar" class="inline-loading-bar hidden" role="status" aria-live="polite">
@@ -719,6 +734,7 @@
             <div class="panel-head">
               <h2 class="panel-title" data-i18n="policy_title">سیاست مسیریابی</h2>
               <div class="head-actions">
+                <span class="badge badge-muted mono ltr-val" id="tunnels-config-source-badge">daemon.env</span>
                 <span class="badge badge-ok mono ltr-val" id="tunnels-fallback-badge">PRIMARY</span>
                 <span class="badge badge-muted mono ltr-val" id="policy-pin-badge">—</span>
                 <button type="button" class="btn btn-sm ctrl-need" id="btn-unpin-all" data-i18n="unpin_btn">لغو پین</button>

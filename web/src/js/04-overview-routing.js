@@ -78,6 +78,7 @@
     }
     if (pill) pill.className = "status-pill " + statusClass;
     if (statusDot) statusDot.className = "dot " + (statusClass === "is-down" ? "is-bad" : statusClass === "is-degraded" ? "is-warn" : "");
+    if (typeof updateOfflineDiagnostic === "function") updateOfflineDiagnostic(!st.daemon_running);
     if (statusTxt) statusTxt.textContent = statusLabel;
     if (liveDot) {
       liveDot.className = "dot" + (state.paused ? " is-muted" : statusClass === "is-down" ? " is-bad" : statusClass === "is-degraded" ? " is-warn" : "");

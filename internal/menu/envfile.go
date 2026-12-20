@@ -446,3 +446,200 @@ net.ipv4.tcp_rmem = 4096 87380 16777216
 net.ipv4.tcp_wmem = 4096 65536 16777216
 `)
 }
+
+// Default clean, non-colliding listener ports used by the guided setup wizard.
+const (
+	DefaultReverseTCPPort  = 19443
+	DefaultReverseWSSPort  = 19444
+	DefaultReverseQUICPort = 19445
+	DefaultReverseWSSPath  = "/rd-ws"
+)
+
+type listenBindEntry struct {
+	flag  string
+	proto string // "tcp" or "udp"
+	addr  string
+	port  int
+}
+
+// collectDaemonListenBinds parses all configured TCP and UDP listen binds from DaemonArgs.
+func collectDaemonListenBinds(d DaemonArgs) ([]listenBindEntry, error) {
+	var entries []listenBindEntry
+	add := func(flag, proto, raw string) error {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return nil
+		}
+		if strings.Contains(raw, "://") {
+			u, err := url.Parse(raw)
+			if err != nil || u.Host == "" {
+				return fmt.Errorf("invalid %s address %q", flag, raw)
+			}
+			raw = u.Host
+		} else if idx := strings.IndexByte(raw, '/'); idx > 0 {
+			raw = raw[:idx]
+		}
+		host, portStr, err := net.SplitHostPort(raw)
+		if err != nil {
+			return fmt.Errorf("invalid %s address %q (expected host:port): %w", flag, raw, err)
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("invalid %s port %q (must be 1-65535)", flag, portStr)
+		}
+		entries = append(entries, listenBindEntry{
+			flag:  flag,
+			proto: proto,
+			addr:  net.JoinHostPort(host, strconv.Itoa(port)),
+			port:  port,
+		})
+		return nil
+	}
+
+	if err := add("--listen", "tcp", d.Listen); err != nil {
+		return nil, err
+	}
+	if err := add("--listen-wss", "tcp", d.ListenWSS); err != nil {
+		return nil, err
+	}
+	if err := add("--listen-quic", "udp", d.ListenQUIC); err != nil {
+		return nil, err
+	}
+	for i := 0; i < len(d.ExtraArgs); i++ {
+		tok := d.ExtraArgs[i]
+		name := tok
+		val := ""
+		hasEq := false
+		if eq := strings.IndexByte(tok, '='); eq > 0 && strings.HasPrefix(tok, "-") {
+			name = tok[:eq]
+			val = tok[eq+1:]
+			hasEq = true
+		}
+		var proto string
+		switch name {
+		case "--listen-h2", "-listen-h2", "--listen-split-http", "-listen-split-http":
+			proto = "tcp"
+		case "--listen-udp-obfs", "-listen-udp-obfs", "--listen-asymmetric", "-listen-asymmetric":
+			proto = "udp"
+		default:
+			continue
+		}
+		if !hasEq && i+1 < len(d.ExtraArgs) {
+			i++
+			val = d.ExtraArgs[i]
+		}
+		if err := add(name, proto, val); err != nil {
+			return nil, err
+		}
+	}
+	return entries, nil
+}
+
+// ValidateDaemonArgsPorts hard-rejects invalid listen binds and duplicate TCP/UDP ports in RAAH_DARO_ARGS.
+func ValidateDaemonArgsPorts(d DaemonArgs) error {
+	if strings.TrimSpace(d.Listen) == "" && strings.TrimSpace(d.ListenWSS) == "" &&
+		strings.TrimSpace(d.ListenQUIC) == "" && len(d.Connect) == 0 {
+		return fmt.Errorf("at least one listener or --connect endpoint must be configured")
+	}
+	binds, err := collectDaemonListenBinds(d)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]listenBindEntry, len(binds))
+	for _, b := range binds {
+		key := fmt.Sprintf("%s:%d", b.proto, b.port)
+		if prev, exists := seen[key]; exists {
+			return fmt.Errorf("port conflict: %s and %s cannot both bind %s/%d (use separate ports, e.g. %d and %d)",
+				prev.flag, b.flag, strings.ToUpper(b.proto), b.port, DefaultReverseTCPPort, DefaultReverseWSSPort)
+		}
+		seen[key] = b
+	}
+	return nil
+}
+
+// ProbeLocalBindAvailability checks whether configured listen ports are already occupied on this host.
+func ProbeLocalBindAvailability(d DaemonArgs) []string {
+	binds, err := collectDaemonListenBinds(d)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var conflicts []string
+	for _, b := range binds {
+		if b.proto == "tcp" {
+			ln, lerr := net.Listen("tcp", b.addr)
+			if lerr != nil {
+				conflicts = append(conflicts, fmt.Sprintf("%s (%s/%d): %v", b.flag, strings.ToUpper(b.proto), b.port, lerr))
+				continue
+			}
+			_ = ln.Close()
+		} else {
+			pc, lerr := net.ListenPacket("udp", b.addr)
+			if lerr != nil {
+				conflicts = append(conflicts, fmt.Sprintf("%s (%s/%d): %v", b.flag, strings.ToUpper(b.proto), b.port, lerr))
+				continue
+			}
+			_ = pc.Close()
+		}
+	}
+	return conflicts
+}
+
+// BuildRoleAwareDaemonArgs constructs a clean, collision-free DaemonArgs for reverse or direct mode.
+// mode must be "reverse" or "direct"; role must be "primary" (Iran) or "secondary" (Abroad/Kharej).
+func BuildRoleAwareDaemonArgs(mode, role, peerIP string, tcpPort, wssPort, quicPort int, prev DaemonArgs) (DaemonArgs, error) {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	role = strings.ToLower(strings.TrimSpace(role))
+	if mode != "reverse" && mode != "direct" {
+		return prev, fmt.Errorf("mode must be 'reverse' or 'direct' (got %q)", mode)
+	}
+	if role != "primary" && role != "secondary" {
+		return prev, fmt.Errorf("role must be 'primary' or 'secondary' (got %q)", role)
+	}
+	if tcpPort <= 0 {
+		tcpPort = DefaultReverseTCPPort
+	}
+	if wssPort <= 0 {
+		wssPort = DefaultReverseWSSPort
+	}
+	if tcpPort == wssPort {
+		return prev, fmt.Errorf("tcp-tls and wss-tls must use different ports (both were %d)", tcpPort)
+	}
+	if quicPort < 0 || quicPort > 65535 {
+		return prev, fmt.Errorf("invalid QUIC port %d (must be 0 to skip, or 1-65535)", quicPort)
+	}
+
+	out := prev
+	out.Listen = ""
+	out.ListenWSS = ""
+	out.ListenQUIC = ""
+	out.Connect = nil
+
+	isListener := (mode == "reverse" && role == "primary") || (mode == "direct" && role == "secondary")
+	if isListener {
+		out.Listen = fmt.Sprintf("0.0.0.0:%d", tcpPort)
+		out.ListenWSS = fmt.Sprintf("0.0.0.0:%d%s", wssPort, DefaultReverseWSSPath)
+		if quicPort > 0 {
+			out.ListenQUIC = fmt.Sprintf("0.0.0.0:%d", quicPort)
+		}
+		if err := ValidateDaemonArgsPorts(out); err != nil {
+			return prev, err
+		}
+		return out, nil
+	}
+
+	host := strings.TrimSpace(peerIP)
+	if host == "" {
+		return prev, fmt.Errorf("remote peer IP is required for connector mode")
+	}
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+	out.Connect = []string{
+		fmt.Sprintf("%s:%d", host, tcpPort),
+		fmt.Sprintf("wss://%s:%d%s", host, wssPort, DefaultReverseWSSPath),
+	}
+	if quicPort > 0 {
+		out.Connect = append(out.Connect, fmt.Sprintf("quic://%s:%d", host, quicPort))
+	}
+	return out, nil
+}

@@ -613,6 +613,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/proxy", s.handleControlAPI(s.proxyAction))
 	mux.HandleFunc("/api/v1/tunnels/link", s.handleReadOnlyAPI(s.exportTunnelLink))
 	mux.HandleFunc("/api/v1/tunnels/link/apply", s.handleControlAPI(s.applyTunnelLink))
+	mux.HandleFunc("/api/v1/diagnostics/offline", s.handleReadOnlyAPI(s.offlineDiagnostic))
 	mux.HandleFunc("/api/v1/managed", s.handleControlAPI(s.handleManaged))
 	mux.HandleFunc("/api/v1/linktest", s.handleControlAPI(s.handleControlLinktest))
 	mux.HandleFunc("/api/v1/linktest/start", s.handleControlAPI(s.handleControlLinktestStart))

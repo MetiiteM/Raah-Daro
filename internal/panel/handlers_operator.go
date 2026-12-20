@@ -3,7 +3,12 @@ package panel
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"raah-daro/internal/api"
@@ -125,4 +130,118 @@ func (s *Server) applyTunnelLink(ctx context.Context, w http.ResponseWriter, r *
 		return nil, http.StatusConflict, err
 	}
 	return out, http.StatusOK, nil
+}
+
+// OfflineDiagnostic exposes actionable root-cause info when the daemon socket is unreachable.
+type OfflineDiagnostic struct {
+	DaemonReachable bool   `json:"daemon_reachable"`
+	Reason          string `json:"reason"` // "ok" | "service_stopped" | "empty_config" | "port_conflict"
+	ConfigSource    string `json:"config_source"`
+	Summary         string `json:"summary"`
+	FixCommand      string `json:"fix_command"`
+}
+
+func (s *Server) offlineDiagnostic(ctx context.Context, _ *http.Request) (any, error) {
+	diag := OfflineDiagnostic{
+		Reason:       "service_stopped",
+		ConfigSource: "none",
+		Summary:      "Tunnel daemon is not reachable on its local control socket.",
+		FixCommand:   "sudo systemctl restart raah-daro",
+	}
+
+	dataDir := strings.TrimSpace(s.cfg.DataDir)
+	if dataDir != "" {
+		if _, err := os.Stat(filepath.Join(dataDir, "tunnels.yaml")); err == nil {
+			diag.ConfigSource = "tunnels.yaml"
+		}
+	}
+	envPath := "/etc/raah-daro/daemon.env"
+	var envArgs string
+	if raw, err := os.ReadFile(envPath); err == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+			t := strings.TrimSpace(line)
+			if strings.HasPrefix(t, "RAAH_DARO_ARGS=") {
+				envArgs = strings.TrimSpace(strings.Trim(strings.TrimPrefix(t, "RAAH_DARO_ARGS="), `"'`))
+				break
+			}
+		}
+		if diag.ConfigSource == "none" {
+			diag.ConfigSource = "daemon.env"
+		}
+	}
+
+	if s.cfg.Backend != nil {
+		if st, err := s.cfg.Backend.GetStatus(ctx); err == nil && st.DaemonRunning {
+			diag.DaemonReachable = true
+			diag.Reason = "ok"
+			diag.Summary = "Tunnel daemon is running and reachable."
+			diag.FixCommand = ""
+			return diag, nil
+		}
+	}
+
+	if diag.ConfigSource == "none" || (diag.ConfigSource == "daemon.env" && envArgs == "") {
+		diag.Reason = "empty_config"
+		diag.Summary = "No tunnel endpoints are configured in /etc/raah-daro/daemon.env or tunnels.yaml."
+		diag.FixCommand = "sudo rd"
+		return diag, nil
+	}
+
+	if envArgs != "" {
+		if err := detectArgPortConflict(envArgs); err != nil {
+			diag.Reason = "port_conflict"
+			diag.Summary = err.Error()
+			diag.FixCommand = "sudo rd"
+			return diag, nil
+		}
+	}
+
+	return diag, nil
+}
+
+func detectArgPortConflict(raw string) error {
+	tokens := strings.Fields(raw)
+	seen := make(map[string]string)
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		name, val, hasEq := tok, "", false
+		if eq := strings.IndexByte(tok, '='); eq > 0 && strings.HasPrefix(tok, "-") {
+			name, val, hasEq = tok[:eq], tok[eq+1:], true
+		}
+		var proto string
+		switch name {
+		case "--listen", "-listen", "--listen-wss", "-listen-wss", "--listen-h2", "-listen-h2", "--listen-split-http", "-listen-split-http":
+			proto = "TCP"
+		case "--listen-quic", "-listen-quic", "--listen-udp-obfs", "-listen-udp-obfs", "--listen-asymmetric", "-listen-asymmetric":
+			proto = "UDP"
+		default:
+			continue
+		}
+		if !hasEq && i+1 < len(tokens) {
+			i++
+			val = tokens[i]
+		}
+		addr := strings.TrimSpace(val)
+		if strings.Contains(addr, "://") {
+			if u, err := url.Parse(addr); err == nil {
+				addr = u.Host
+			}
+		} else if idx := strings.IndexByte(addr, '/'); idx > 0 {
+			addr = addr[:idx]
+		}
+		_, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			continue
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			continue
+		}
+		key := proto + ":" + portStr
+		if prev, exists := seen[key]; exists {
+			return errors.New("port conflict: " + prev + " and " + name + " cannot both bind " + proto + "/" + portStr)
+		}
+		seen[key] = name
+	}
+	return nil
 }

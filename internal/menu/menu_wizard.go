@@ -90,16 +90,19 @@ func (m *Menu) runGuidedFirstRunWizard(ctx context.Context) bool {
 	} else if idErr != nil {
 		m.warn("Skipping pairing until node identity is initialized in Step 1.")
 	} else {
+		defaultPair := "skip"
 		if id != nil && id.Role == "secondary" {
-			m.info("Recommended for Kharej (secondary): start a temporary Pairing Listener and paste the code on Iran.")
+			defaultPair = "listen"
+			m.info("Recommended (Reverse mode): Kharej (secondary) generates a temporary pairing code, then connects OUT to Iran after pairing.")
 		} else {
-			m.info("Recommended for Iran (primary): enter the RD1-... pairing code generated on Kharej.")
+			defaultPair = "join"
+			m.info("Recommended (Reverse mode): Iran (primary) enters Kharej's RD1-... pairing code, then LISTENS on clean separated ports (19443/19444/19445).")
 		}
 		pairChoice, err := m.promptChoice("Choose pairing action", []MenuChoice{
-			{Key: "listen", Label: "Generate pairing code & listen (Kharej)"},
-			{Key: "join", Label: "Enter RD1-... pairing code (Iran)"},
-			{Key: "skip", Label: "Skip pairing for now"},
-		}, "skip")
+			{Key: "listen", Label: "Generate pairing code & listen (Kharej)", IsDefault: defaultPair == "listen"},
+			{Key: "join", Label: "Enter RD1-... pairing code (Iran)", IsDefault: defaultPair == "join"},
+			{Key: "skip", Label: "Skip pairing for now", IsDefault: defaultPair == "skip"},
+		}, defaultPair)
 		if err != nil {
 			return m.handleErr(err)
 		}
@@ -124,7 +127,7 @@ func (m *Menu) runGuidedFirstRunWizard(ctx context.Context) bool {
 	m.printf("  %s %s\n", th.title("[Step 3/4]"), th.accent("Tunnel Endpoints & Service (daemon.env)"))
 	if _, statErr := os.Stat(m.opts.EnvFile); statErr == nil {
 		m.ok(fmt.Sprintf("Existing daemon environment detected at %s.", m.opts.EnvFile))
-		reconf, err := m.promptConfirm("Reconfigure tunnel endpoints now?", false)
+		reconf, err := m.promptConfirm("Reconfigure tunnel endpoints with the guided role-aware wizard now?", false)
 		if err != nil {
 			return m.handleErr(err)
 		}
@@ -132,7 +135,7 @@ func (m *Menu) runGuidedFirstRunWizard(ctx context.Context) bool {
 			return true
 		}
 	} else {
-		doEp, err := m.promptConfirm("Configure tunnel listen/connect endpoints now?", false)
+		doEp, err := m.promptConfirm("Configure tunnel endpoints now (recommended: Reverse mode)?", true)
 		if err != nil {
 			return m.handleErr(err)
 		}

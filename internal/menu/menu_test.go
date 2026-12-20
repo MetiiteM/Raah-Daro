@@ -232,6 +232,7 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 		"0", // Back
 		"2", // Service & Endpoints
 		"2", // Wizard
+		"advanced",
 		"0.0.0.0:19443",
 		"0.0.0.0:19444/rd-ws",
 		"0.0.0.0:19445",

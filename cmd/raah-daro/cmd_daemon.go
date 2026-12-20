@@ -27,6 +27,7 @@ import (
 	"raah-daro/internal/doctor"
 	"raah-daro/internal/forwarder"
 	"raah-daro/internal/logs"
+	"raah-daro/internal/menu"
 	"raah-daro/internal/panel"
 	"raah-daro/internal/peer"
 	"raah-daro/internal/perf"
@@ -889,10 +890,16 @@ func runDaemon(args []string) {
 		}
 	}
 	if !legacy && *profiles == "" {
-		fmt.Fprintln(os.Stderr, "Error: at least one of --listen, --listen-wss, --listen-quic, or --connect is required")
+		fmt.Fprintln(os.Stderr, "Error: no tunnel endpoints configured (at least one listener or --connect is required).")
+		fmt.Fprintln(os.Stderr, "Run 'sudo rd' and open [2] Service & Endpoints (recommended: Reverse mode with ports 19443/19444/19445).")
 		fmt.Fprintln(os.Stderr, "Example:")
-		fmt.Fprintln(os.Stderr, "  raah-daro daemon --dir ./node-iran --listen 0.0.0.0:9091 --listen-wss 0.0.0.0:9443 --listen-quic 0.0.0.0:19445")
-		fmt.Fprintln(os.Stderr, "  raah-daro daemon --dir ./node-kharej --connect 198.51.100.10:9091 --connect wss://198.51.100.10:9443/ws --connect quic://198.51.100.10:19445")
+		fmt.Fprintln(os.Stderr, "  raah-daro daemon --dir ./node-iran --listen 0.0.0.0:19443 --listen-wss 0.0.0.0:19444/rd-ws --listen-quic 0.0.0.0:19445")
+		fmt.Fprintln(os.Stderr, "  raah-daro daemon --dir ./node-kharej --connect 198.51.100.10:19443,wss://198.51.100.10:19444/rd-ws,quic://198.51.100.10:19445")
+		os.Exit(2)
+	}
+	if err := validateDaemonDuplicatePorts(*listenAddr, *listenWSS, *listenH2, *listenSplitHTTP, *listenQUIC, *listenUDPObfs, *listenAsym); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fmt.Fprintln(os.Stderr, "Fix it by running 'sudo rd' -> [2] Service & Endpoints and assigning a unique port to each listener.")
 		os.Exit(2)
 	}
 
@@ -1484,4 +1491,28 @@ func splitCSV(raw string) []string {
 		}
 	}
 	return out
+}
+
+func validateDaemonDuplicatePorts(listenTCP, listenWSS, listenH2, listenSplitHTTP, listenQUIC, listenUDPObfs, listenAsym string) error {
+	args := menu.DaemonArgs{
+		Listen:     strings.TrimSpace(listenTCP),
+		ListenWSS:  strings.TrimSpace(listenWSS),
+		ListenQUIC: strings.TrimSpace(listenQUIC),
+	}
+	if v := strings.TrimSpace(listenH2); v != "" {
+		args.ExtraArgs = append(args.ExtraArgs, "--listen-h2", v)
+	}
+	if v := strings.TrimSpace(listenSplitHTTP); v != "" {
+		args.ExtraArgs = append(args.ExtraArgs, "--listen-split-http", v)
+	}
+	if v := strings.TrimSpace(listenUDPObfs); v != "" {
+		args.ExtraArgs = append(args.ExtraArgs, "--listen-udp-obfs", v)
+	}
+	if v := strings.TrimSpace(listenAsym); v != "" {
+		args.ExtraArgs = append(args.ExtraArgs, "--listen-asymmetric", v)
+	}
+	if args.Listen == "" && args.ListenWSS == "" && args.ListenQUIC == "" && len(args.ExtraArgs) == 0 {
+		return nil
+	}
+	return menu.ValidateDaemonArgsPorts(args)
 }

@@ -233,6 +233,8 @@ func dialProtocol(ctx context.Context, cfg RunConfig, proto string, port int) (i
 	case "dnstt":
 		tlsCfg.NextProtos = []string{linktestALPN}
 		return transport.DialDNSProbe(ctx, addr, tlsCfg)
+	case "icmp":
+		return nil, fmt.Errorf("SKIPPED: icmp linktest requires Linux CAP_NET_RAW and opt-in icmp listener")
 	case "udp-obfs", "wg-udp":
 		udpAddr, err := net.ResolveUDPAddr("udp", addr)
 		if err != nil {

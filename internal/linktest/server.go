@@ -84,6 +84,8 @@ func StartServer(rawCfg ServerConfig) (*Server, error) {
 	if !cfg.EnableDNS {
 		delete(cfg.ProtocolPorts, "dnstt")
 	}
+	// Emergency ICMP Echo linktest requires Linux CAP_NET_RAW; skip cleanly unless wired.
+	delete(cfg.ProtocolPorts, "icmp")
 	cert, err := generateEphemeralCert()
 	if err != nil {
 		return nil, fmt.Errorf("linktest cert: %w", err)

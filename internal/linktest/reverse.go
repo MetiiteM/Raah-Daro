@@ -29,7 +29,7 @@ type reverseFrame struct {
 
 func reversible(p string) bool {
 	switch p {
-	case "asymmetric-quic", "tcp-tls", "wss-tls", "quic", "h2-tls", "split-http", "udp-obfs", "wg-udp", "dnstt", "tcp-tls-chrome", "tcp-tls-stealth":
+	case "asymmetric-quic", "tcp-tls", "wss-tls", "quic", "h2-tls", "split-http", "udp-obfs", "wg-udp", "dnstt", "icmp", "tcp-tls-chrome", "tcp-tls-stealth":
 		return true
 	}
 	return false
@@ -51,6 +51,10 @@ func (s *Server) reverseRequest(c *tls.Conn, r io.Reader, n int) {
 		q.Pings < 1 || q.Pings > 240 || q.Bytes < 1 || q.Bytes > maxProbePayload || q.Streams < 1 || q.Streams > 16 ||
 		q.Timeout <= 0 || q.Timeout > 30*time.Second || q.Speed < 0 || q.Speed > 90*time.Second || q.Interval < 0 || q.Interval > 5*time.Second || q.Minimum < 0 || q.Minimum > 90*time.Second {
 		reject("callback disabled or invalid peer, port or benchmark limits")
+		return
+	}
+	if q.Protocol == "icmp" {
+		reject("SKIPPED: icmp linktest requires Linux CAP_NET_RAW (emergency opt-in carrier)")
 		return
 	}
 	select {

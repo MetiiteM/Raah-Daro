@@ -104,6 +104,16 @@ func main() {
 			fmt.Fprintln(os.Stderr, e)
 			os.Exit(1)
 		}
+	case "addtunnel":
+		if e := runAddTunnel(os.Args[2:]); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+	case "test":
+		if e := runCoordTest(os.Args[2:]); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
 	case "linktest":
 		runLinktest(os.Args[2:])
 	case "help", "-h", "--help":
@@ -145,6 +155,8 @@ func printUsage() {
 	fmt.Println("  backup     Create, inspect, or restore encrypted node state backups (AES-256-GCM)")
 	fmt.Println("  update     Manage Ed25519 release signing, verification, atomic update, rollback & offline bundles")
 	fmt.Println("  speedtest  Measure tunnel path latency, jitter, loss, and bandwidth")
+	fmt.Println("  addtunnel  Import a unified rd:// setup link (auto-trusts Ed25519 peer & writes tunnels.yaml)")
+	fmt.Println("  test       Iran-hosted connection test coordinator (host | join <code>)")
 	fmt.Println("  link       Export or apply a tunnel setup link")
 	fmt.Println("  proxy      Enable, disable or inspect the local proxy")
 	fmt.Println("  linktest   Bidirectional multi-protocol link test (serve|run)")

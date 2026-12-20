@@ -1,0 +1,237 @@
+package panel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"raah-daro/internal/linktest"
+)
+
+type coordState struct {
+	mu         sync.RWMutex
+	coord      *linktest.Coordinator
+	joinCancel context.CancelFunc
+	last       *linktest.CoordSnapshot
+	subs       map[chan linktest.CoordSnapshot]struct{}
+}
+
+func (c *coordState) setSnapshot(s linktest.CoordSnapshot) {
+	c.mu.Lock()
+	cp := s
+	c.last = &cp
+	for ch := range c.subs {
+		select {
+		case ch <- cp:
+		default:
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *coordState) subscribe() (<-chan linktest.CoordSnapshot, func()) {
+	ch := make(chan linktest.CoordSnapshot, 16)
+	c.mu.Lock()
+	if c.subs == nil {
+		c.subs = make(map[chan linktest.CoordSnapshot]struct{})
+	}
+	c.subs[ch] = struct{}{}
+	if c.last != nil {
+		ch <- *c.last
+	}
+	c.mu.Unlock()
+	return ch, func() {
+		c.mu.Lock()
+		delete(c.subs, ch)
+		close(ch)
+		c.mu.Unlock()
+	}
+}
+
+func (s *Server) coordinatorStatus(_ context.Context, _ *http.Request) (any, error) {
+	s.coord.mu.RLock()
+	defer s.coord.mu.RUnlock()
+	if s.coord.coord != nil {
+		snap := s.coord.coord.Snapshot()
+		return snap, nil
+	}
+	if s.coord.last != nil {
+		return *s.coord.last, nil
+	}
+	return map[string]any{"phase": "idle", "done": false}, nil
+}
+
+func (s *Server) coordinatorStart(_ context.Context, w http.ResponseWriter, r *http.Request) (any, int, error) {
+	var req struct {
+		Host string `json:"host,omitempty"`
+		Bind string `json:"bind,omitempty"`
+		Port int    `json:"port,omitempty"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeControlJSON(w, r, &req); err != nil {
+			return nil, http.StatusBadRequest, errors.New("invalid coordinator start JSON")
+		}
+	}
+	s.coord.mu.Lock()
+	if s.coord.coord != nil {
+		s.coord.coord.Stop()
+		s.coord.coord = nil
+	}
+	if s.coord.joinCancel != nil {
+		s.coord.joinCancel()
+		s.coord.joinCancel = nil
+	}
+	s.coord.mu.Unlock()
+
+	bind := strings.TrimSpace(req.Bind)
+	if bind == "" {
+		bind = "0.0.0.0"
+	}
+	pubHost := strings.TrimSpace(req.Host)
+	if pubHost == "" {
+		pubHost = bind
+	}
+	coord, err := linktest.StartCoordinator(context.Background(), linktest.CoordinatorConfig{
+		BindAddr:   bind,
+		PublicHost: pubHost,
+		Port:       req.Port,
+	})
+	if err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+
+	s.coord.mu.Lock()
+	s.coord.coord = coord
+	snap := coord.Snapshot()
+	s.coord.last = &snap
+	s.coord.mu.Unlock()
+
+	go func() {
+		ch, unsub := coord.Subscribe()
+		defer unsub()
+		for ev := range ch {
+			s.coord.setSnapshot(ev)
+			if ev.Done {
+				return
+			}
+		}
+	}()
+
+	return snap, http.StatusOK, nil
+}
+
+func (s *Server) coordinatorStop(_ context.Context, _ http.ResponseWriter, _ *http.Request) (any, int, error) {
+	s.coord.mu.Lock()
+	coord := s.coord.coord
+	s.coord.coord = nil
+	cancel := s.coord.joinCancel
+	s.coord.joinCancel = nil
+	s.coord.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if coord != nil {
+		coord.Stop()
+	}
+	return map[string]any{"stopped": true}, http.StatusOK, nil
+}
+
+func (s *Server) coordinatorJoin(_ context.Context, w http.ResponseWriter, r *http.Request) (any, int, error) {
+	var req struct {
+		Code string `json:"code"`
+		Bind string `json:"bind,omitempty"`
+	}
+	if err := decodeControlJSON(w, r, &req); err != nil {
+		return nil, http.StatusBadRequest, errors.New("invalid coordinator join JSON")
+	}
+	code := strings.TrimSpace(req.Code)
+	if _, _, _, err := linktest.ParseCoordinatorCode(code); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+
+	s.coord.mu.Lock()
+	if s.coord.coord != nil {
+		s.coord.coord.Stop()
+		s.coord.coord = nil
+	}
+	if s.coord.joinCancel != nil {
+		s.coord.joinCancel()
+	}
+	jCtx, cancel := context.WithCancel(context.Background())
+	s.coord.joinCancel = cancel
+	s.coord.mu.Unlock()
+
+	bind := strings.TrimSpace(req.Bind)
+	if bind == "" {
+		bind = "0.0.0.0"
+	}
+
+	go func() {
+		_, err := linktest.JoinCoordinator(jCtx, code, bind, func(ev linktest.CoordSnapshot) {
+			s.coord.setSnapshot(ev)
+		})
+		if err != nil {
+			s.coord.setSnapshot(linktest.CoordSnapshot{
+				Code:      code,
+				Phase:     "error",
+				Done:      true,
+				Error:     err.Error(),
+				UpdatedAt: time.Now().UTC(),
+			})
+		}
+	}()
+
+	return map[string]any{"joined": true, "code": code}, http.StatusOK, nil
+}
+
+// handleCoordinatorStream streams live dual-synced coordinator snapshots via SSE.
+func (s *Server) handleCoordinatorStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.requireAuth(w, r) {
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch, unsub := s.coord.subscribe()
+	defer unsub()
+
+	keepalive := time.NewTicker(15 * time.Second)
+	defer keepalive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case snap, open := <-ch:
+			if !open {
+				return
+			}
+			b, err := json.Marshal(snap)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			flusher.Flush()
+		case <-keepalive.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		}
+	}
+}

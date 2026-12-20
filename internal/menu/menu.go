@@ -249,37 +249,13 @@ func (m *Menu) Run(ctx context.Context) error {
 
 			m.println("  " + th.title("Main Menu:"))
 			m.println()
-
-			if m.needsFirstRunGuidance() {
-				m.renderGroupHeading("Recommended First-Run Path")
-				m.renderMenuItem("w", "Guided First-Run Setup Wizard", "step-by-step: identity -> pair -> endpoints -> ports")
-				m.println()
-			}
-
-			m.renderGroupHeading("Tunnel & Diagnostics")
-			m.renderMenuItem("x", "Setup links", "export · apply")
-			m.renderMenuItem("y", "Local proxy", "SOCKS5 · HTTP CONNECT")
-			m.renderMenuItem("m", "Profiles & maintenance", "add · toggle · test · update · logs")
-			m.renderMenuItem("t", "Link Test (All Protocols)", "bidirectional Iran <-> Kharej benchmark")
-			m.renderMenuItem("1", "Identity & Pairing", "init · pair · peers")
-			m.renderMenuItem("2", "Tunnel Service", "endpoints · systemd · logs")
-			m.renderMenuItem("3", "Live Status & Doctor", "paths · health · events")
-			m.println()
-
-			m.renderGroupHeading("Carriers & Ports")
-			m.renderMenuItem("4", "Carriers & Policy", "tcp · wss · quic · asymmetric")
-			m.renderMenuItem("5", "Ports & Xray Sync", "tcp/udp · 3x-ui")
-			m.println()
-
-			m.renderGroupHeading("Manage")
-			m.renderMenuItem("6", "Web Panel", "HTTPS · 2FA · passkeys")
-			m.renderMenuItem("7", "Telegram Bot", "alerts · status")
-			m.renderMenuItem("8", "Backup & Restore", ".rdbak snapshot")
-			m.renderMenuItem("9", "Kernel, BBR & Ops", "bbr · mtu · open-net · firewall")
+			m.renderMenuItem("1", "Setup Iran", "primary node · tunnels.yaml · generates rd:// link & QR")
+			m.renderMenuItem("2", "Setup Kharej", "paste rd:// link (1-step sync) · zero manual pairing")
+			m.renderMenuItem("3", "Manage", "tunnels · connection test · web panel · proxy · backup · advanced")
 			m.println()
 			m.renderMenuItem("0", "Exit", "")
 			m.println()
-			m.println("  " + th.muted("[w] Setup   [t] Link Test   [0-9] Select   [?] Help   [q] Quit"))
+			m.println("  " + th.muted("[1] Setup Iran   [2] Setup Kharej   [3] Manage   [t] Test   [0] Exit"))
 			m.println()
 
 			if flash != "" {
@@ -288,7 +264,7 @@ func (m *Menu) Run(ctx context.Context) error {
 				m.println()
 			}
 
-			choice, err = m.promptLine("Select option [w, t, m, x, y, 0-9] (Enter to refresh)", "")
+			choice, err = m.promptLine("Select [0-3] (Enter to refresh)", "")
 			if err != nil {
 				if errors.Is(err, io.EOF) {
 					return nil
@@ -305,6 +281,14 @@ func (m *Menu) Run(ctx context.Context) error {
 		switch strings.ToLower(choice) {
 		case "":
 			continue
+		case "1":
+			exitEOF = m.runSetupIran(ctx, "", "", 0)
+		case "2":
+			exitEOF = m.runSetupKharej(ctx)
+		case "3":
+			exitEOF = m.menuManageV11(ctx)
+		case "t":
+			exitEOF = m.runCoordTestMenu(ctx)
 		case "w", "wizard":
 			exitEOF = m.runGuidedFirstRunWizard(ctx)
 		case "x", "y":
@@ -317,28 +301,6 @@ func (m *Menu) Run(ctx context.Context) error {
 			if !exitEOF && ctx.Err() == nil {
 				m.pause()
 			}
-		case "t":
-			if err := m.handleLinkTestMenu(ctx); err != nil {
-				return err
-			}
-		case "1":
-			exitEOF = m.menuIdentityAndPairing(ctx)
-		case "2":
-			exitEOF = m.menuServiceAndEndpoints()
-		case "3":
-			exitEOF = m.menuStatusAndHealth(ctx)
-		case "4":
-			exitEOF = m.menuPolicyAndTransports(ctx)
-		case "5":
-			exitEOF = m.menuMappingsAndIntegrate(ctx)
-		case "6":
-			exitEOF = m.menuWebPanel()
-		case "7":
-			exitEOF = m.menuTelegramBot(ctx)
-		case "8":
-			exitEOF = m.menuBackupRestore()
-		case "9":
-			exitEOF = m.menuOpsOptimizer(ctx)
 		case "?", "h", "help":
 			m.renderHelpGuide()
 			m.pause()
@@ -346,7 +308,7 @@ func (m *Menu) Run(ctx context.Context) error {
 			m.info("Exiting Raah-Daro menu.")
 			return nil
 		default:
-			flash = fmt.Sprintf("Unknown selection %q. Enter 0-9.", choice)
+			flash = fmt.Sprintf("Unknown selection %q. Enter 1, 2, 3, or 0.", choice)
 		}
 		if exitEOF {
 			return nil

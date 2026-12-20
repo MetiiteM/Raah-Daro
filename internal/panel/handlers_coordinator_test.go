@@ -1,0 +1,53 @@
+package panel
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestCoordinatorPanelEndpoints(t *testing.T) {
+	backend := newFakeInteractiveBackend()
+	srv, err := NewServer(Config{
+		DataDir:        t.TempDir(),
+		ListenAddr:     "127.0.0.1:0",
+		Backend:        backend,
+		ControlBackend: backend,
+		TLSMode:        TLSModeOff,
+		EnableControls: true,
+		AuthToken:      "test-coord-token",
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	mux := srv.buildMux()
+
+	doReq := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer test-coord-token")
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+
+	if w := doReq(http.MethodGet, "/api/v1/linktest/coordinator/status", ""); w.Code != http.StatusOK {
+		t.Fatalf("status expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	wStart := doReq(http.MethodPost, "/api/v1/linktest/coordinator/start", `{"host":"127.0.0.1","bind":"127.0.0.1"}`)
+	if wStart.Code != http.StatusOK {
+		t.Fatalf("start expected 200, got %d: %s", wStart.Code, wStart.Body.String())
+	}
+	var env map[string]any
+	if err := json.Unmarshal(wStart.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode start response: %v", err)
+	}
+	if wStop := doReq(http.MethodPost, "/api/v1/linktest/coordinator/stop", `{}`); wStop.Code != http.StatusOK {
+		t.Fatalf("stop expected 200, got %d: %s", wStop.Code, wStop.Body.String())
+	}
+}

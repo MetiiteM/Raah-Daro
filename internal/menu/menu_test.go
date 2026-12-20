@@ -225,12 +225,14 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 
 	// Part 1: Offline Menu workflows (Init identity, Configure daemon.env, Panel Token+TOTP, Bot Init, Backup Create/Inspect)
 	scriptOffline := strings.Join([]string{
-		"1", // Identity & Pairing
+		"3", // Manage
+		"6", // Advanced
+		"6", // Identity & Pairing
 		"1", // Init Identity
 		"primary",
 		"5", // List peers (empty)
 		"0", // Back
-		"2", // Service & Endpoints
+		"8", // Service & Endpoints
 		"2", // Wizard
 		"advanced",
 		"0.0.0.0:19443",
@@ -250,7 +252,8 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 		"1", // Show parsed env
 		"3", // Start service
 		"0", // Back
-		"6", // Web Panel
+		"0", // Back from Advanced
+		"3", // Web Panel
 		"2", // Rotate token
 		"super-test-panel-token",
 		"y", // Restart panel service
@@ -263,6 +266,7 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 		"4", // Disable panel service
 		"disable",
 		"0", // Back
+		"6", // Advanced
 		"7", // Telegram Bot
 		"2", // Init bot config
 		"123456:FAKE_TELEGRAM_TOKEN_FOR_MENU_TEST",
@@ -277,7 +281,7 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 		"4", // Bot service control -> enable
 		"enable",
 		"0", // Back
-		"5", // Port mappings & integrate
+		"3", // Port mappings & integrate
 		"2", // Add manual mapping
 		"tcp",
 		"0.0.0.0:443",
@@ -289,7 +293,12 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 		xrayCfgPath,
 		"1", // List mappings
 		"0", // Back
-		"8", // Backup & Restore
+		"4", // Kernel, BBR & Ops submenu
+		"4", // Show UFW / Port Firewall Hints
+		"1", // Audit Kernel Networking (BBR / FQ / Buffers / PMTUD)
+		"0", // Back from Ops
+		"0", // Back from Advanced
+		"5", // Backup & Restore
 		"1", // Create encrypted backup
 		backupPath,
 		"StrongTestPass123!",
@@ -297,10 +306,7 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 		backupPath,
 		"StrongTestPass123!",
 		"0", // Back
-		"9", // Kernel, BBR & Ops submenu
-		"4", // Show UFW / Port Firewall Hints
-		"1", // Audit Kernel Networking (BBR / FQ / Buffers / PMTUD)
-		"0", // Back to main menu
+		"0", // Back from Manage
 		"0", // Exit cleanly
 	}, "\n") + "\n"
 
@@ -422,15 +428,17 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 	}()
 
 	scriptLive := strings.Join([]string{
-		"2", // Service & Endpoints -> Redacted logs
+		"3", // Manage
+		"6", // Advanced
+		"8", // Service & Endpoints -> Redacted logs
 		"6",
 		"0",
-		"3", // Live Status, Paths & Diagnostics
+		"1", // Live Status, Paths & Diagnostics
 		"1", // Status
 		"3", // Doctor
 		"4", // Events
 		"0",
-		"4", // Routing Policy, Failover & Carriers
+		"2", // Routing Policy, Failover & Carriers
 		"1", // Show Policy & Transports
 		"2", // Set Mode -> failover_only
 		"failover_only",
@@ -457,7 +465,9 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 		"quic",
 		"n",
 		"4", // Unpin back to quality
-		"0",
+		"0", // Back from Routing Policy
+		"0", // Back from Advanced
+		"0", // Back from Manage
 		"0", // Exit
 	}, "\n") + "\n"
 
@@ -521,11 +531,13 @@ func TestMenuInteractiveWorkflowsOfflineAndLive(t *testing.T) {
 	// Part 3: Backup Restore + clean EOF exit check on fresh Menu
 	restoreDir := filepath.Join(baseDir, "restored")
 	scriptRestore := strings.Join([]string{
-		"8",
+		"3",
+		"5",
 		"3",
 		backupPath,
 		"StrongTestPass123!",
 		"y",
+		"0",
 		"0",
 		"0",
 	}, "\n") // intentionally no trailing choice -> tests clean EOF too if needed
@@ -569,11 +581,12 @@ func TestMenuEmptyEnterDoesNotExitAndQuickPanelSetup(t *testing.T) {
 	panelEnvFile := filepath.Join(baseDir, "panel.env")
 	fakeSvc := newFakeServiceRunner()
 
-	// Send two blank Enters at main menu (must NOT exit!), then enter [6] -> Quick External HTTPS Setup [6], then [8] Reset creds, then Exit.
+	// Send two blank Enters at main menu (must NOT exit!), then enter [3] Manage -> [3] Web Panel -> Quick External HTTPS Setup [6].
 	script := strings.Join([]string{
 		"",
 		"",
-		"6",
+		"3",
+		"3",
 		"6",
 		"0.0.0.0:29455",
 		"/rd-secret77/",
@@ -583,6 +596,7 @@ func TestMenuEmptyEnterDoesNotExitAndQuickPanelSetup(t *testing.T) {
 		"y", // Enable interactive controls
 		"y", // Enable and start raah-daro-panel service
 		"1", // Show panel info (external URL hint)
+		"0", // Back to Manage
 		"0", // Back to main menu
 		"0", // Exit explicitly
 	}, "\n") + "\n"

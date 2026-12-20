@@ -63,41 +63,62 @@ func (s *Server) proxyAction(ctx context.Context, w http.ResponseWriter, r *http
 
 func (s *Server) exportTunnelLink(ctx context.Context, r *http.Request) (any, error) {
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	host := strings.TrimSpace(r.URL.Query().Get("host"))
 	if name == "" {
 		return nil, errors.New("name query parameter is required")
 	}
 	b, ok := s.cfg.Backend.(interface {
 		Manage(context.Context, managed.Request) (managed.Response, error)
 	})
+	var link string
 	if !ok {
 		if s.cfg.DataDir == "" {
 			return nil, errors.New("management unavailable")
 		}
-		link, err := setuplink.Run(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), "export", name)
+		var err error
+		link, err = setuplink.ExportBundle(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), name, host)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]string{"name": name, "link": link}, nil
-	}
-	v, err := b.Manage(ctx, managed.Request{Action: "list"})
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range v.Profiles {
-		if p.Name == name {
-			link, err := setuplink.Encode(p)
-			if err != nil {
-				return nil, err
+	} else {
+		v, err := b.Manage(ctx, managed.Request{Action: "list"})
+		if err != nil {
+			return nil, err
+		}
+		found := false
+		for _, p := range v.Profiles {
+			if p.Name == name {
+				found = true
+				if s.cfg.DataDir != "" {
+					if env, eErr := setuplink.BuildEnvelopeFromProfile(s.cfg.DataDir, host, p, 3); eErr == nil {
+						link, err = setuplink.EncodeBundle(env)
+					} else {
+						link, err = setuplink.Encode(p)
+					}
+				} else {
+					link, err = setuplink.Encode(p)
+				}
+				if err != nil {
+					return nil, err
+				}
+				break
 			}
-			return map[string]string{"name": name, "link": link}, nil
+		}
+		if !found {
+			return nil, errors.New("unknown tunnel")
 		}
 	}
-	return nil, errors.New("unknown tunnel")
+	out := map[string]string{"name": name, "link": link}
+	if qr, qerr := RenderQRDataURI(link); qerr == nil && qr != "" {
+		out["qr_data_uri"] = qr
+	}
+	return out, nil
 }
 
 func (s *Server) applyTunnelLink(ctx context.Context, w http.ResponseWriter, r *http.Request) (any, int, error) {
 	var req struct {
 		Link string `json:"link"`
+		Role string `json:"role,omitempty"`
 	}
 	if err := decodeControlJSON(w, r, &req); err != nil {
 		return nil, http.StatusBadRequest, errors.New("invalid JSON payload")
@@ -106,7 +127,18 @@ func (s *Server) applyTunnelLink(ctx context.Context, w http.ResponseWriter, r *
 	if raw == "" {
 		return nil, http.StatusBadRequest, errors.New("link is required")
 	}
-	p, err := setuplink.Decode(raw)
+	if s.cfg.DataDir != "" {
+		role := strings.TrimSpace(req.Role)
+		if role == "" {
+			role = "secondary"
+		}
+		p, env, err := setuplink.ApplyBundle(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), raw, role)
+		if err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+		return map[string]any{"profile": p, "peer_node_id": env.PeerNodeID, "applied": true}, http.StatusOK, nil
+	}
+	env, err := setuplink.DecodeBundle(raw)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
@@ -121,11 +153,11 @@ func (s *Server) applyTunnelLink(ctx context.Context, w http.ResponseWriter, r *
 		return nil, http.StatusServiceUnavailable, err
 	}
 	for _, existing := range v.Profiles {
-		if existing.Name == p.Name {
+		if existing.Name == env.Profile.Name {
 			return nil, http.StatusConflict, errors.New("tunnel already exists")
 		}
 	}
-	out, err := b.Manage(ctx, managed.Request{Action: "save", Revision: v.Revision, Profile: p})
+	out, err := b.Manage(ctx, managed.Request{Action: "save", Revision: v.Revision, Profile: env.Profile})
 	if err != nil {
 		return nil, http.StatusConflict, err
 	}

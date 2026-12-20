@@ -2619,3 +2619,76 @@ html[data-theme="light"] {
 .rd-quota progress::-webkit-progress-value{background:var(--fill)}
 .rd-quota progress::-moz-progress-bar{background:var(--fill)}
 .profile-item[data-state=LIMIT_REACHED] .profile-health:before{background:#e05656}
+
+/* v1.1.0 Coordinator & Advanced Drawer */
+.coord-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 16px;
+}
+.coord-card {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.coord-card-title {
+  font-weight: 700;
+  font-size: 0.95rem;
+  margin-bottom: 10px;
+}
+.coord-best {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(59, 130, 246, 0.10));
+  border: 1px solid rgba(16, 185, 129, 0.42);
+}
+.coord-best-k {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ok, #10b981);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.coord-section-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted, #94a3b8);
+  margin: 8px 0;
+  direction: ltr;
+  text-align: left;
+}
+.badge-accent {
+  background: rgba(59, 130, 246, 0.2);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.45);
+}
+.adv-drawer {
+  margin-top: 16px;
+}
+.adv-drawer-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 18px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+  user-select: none;
+}
+.adv-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+.adv-drawer-body {
+  padding: 0 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

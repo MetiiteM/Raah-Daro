@@ -16,10 +16,23 @@ bash <(curl -fsSL https://raw.githubusercontent.com/MetiiteM/Raah-Daro/main/inst
 
 The public URL requires a public repository. For a private copy, use [authenticated or offline installation](docs/GUIDE.md#installation). The installer prefers the latest stable release. If none exists, it selects the newest published prerelease.
 
-On a fresh interactive install, the menu opens automatically. Initialize each node, pair the two peers, and configure the endpoints before starting the service. To reopen the menu from a root SSH session, run the following command.
+On a fresh interactive install, the 3-entry menu opens automatically:
+
+1. **Setup Iran** — choose Reverse (recommended) or Direct, pick Quick or Custom, choose from 10 transports (or L3 TUN), save directly to `tunnels.yaml`, and copy the single generated `rd://...` link (with terminal QR code).
+2. **Setup Kharej** — paste the `rd://...` link (or run `sudo rd addtunnel 'rd://...'`) for 1-step instant sync and Ed25519 peer trust.
+3. **Manage** — Tunnels, Iran-hosted Connection Test coordinator, Web Panel, Local Proxy, Backup & Restore, and Advanced tools (including non-destructive legacy `daemon.env` migration).
+
+To reopen the menu from a root SSH session, run:
 
 ```bash
 rd
+```
+
+For headless dual-side connection testing:
+
+```bash
+rd test host --host IRAN_IP      # Run on Iran; prints one join command
+rd test join 'RD-TEST1|...'      # Run on Kharej; live Reverse + Direct sync
 ```
 
 From a non-root account with administrator privileges, use `sudo rd`.

@@ -51,21 +51,25 @@ func TestMenuSafetyAndUXContracts(t *testing.T) {
 		t.Setenv("COLUMNS", "100")
 		t.Setenv("LINES", "30")
 
-		// Visit every top-level submenu 1..9 + help + invalid input, then exit with q.
+		// Visit every Manage & Advanced submenu + help + invalid input, then exit with q.
 		script := strings.Join([]string{
 			"invalid-xyz",
 			"99",
 			"?",
 			"", // pause
-			"1", "0",
-			"2", "0",
-			"3", "0",
-			"4", "0",
-			"5", "0",
-			"6", "0",
-			"7", "0",
-			"8", "0",
-			"9", "", // read-only firewall guide + pause
+			"3",
+			"3", "0", // Web Panel
+			"5", "0", // Backup & Restore
+			"6",      // Advanced
+			"1", "0", // Live Status & Doctor
+			"2", "0", // Carriers & Routing Policy
+			"3", "0", // Ports & Xray Sync
+			"4", "", // Kernel, BBR & Firewall guide + pause
+			"6", "0", // Identity & Manual Pairing
+			"7", "0", // Telegram Bot
+			"8", "0", // Service & Legacy Endpoints
+			"0", // Back from Advanced
+			"0", // Back from Manage
 			"q",
 		}, "\n") + "\n"
 
@@ -153,14 +157,18 @@ func TestMenuSafetyAndUXContracts(t *testing.T) {
 
 		// Drive all 4 destructive flows and press ONLY Enter ("") at every [y/N] confirmation prompt!
 		script := strings.Join([]string{
-			// 1. Remove peer -> select [1] -> press Enter (default NO) -> back
-			"1", "6", "1", "", "0",
-			// 2. Stop service -> [4] -> press Enter (default NO) -> back
-			"2", "4", "", "0",
-			// 3. Remove mapping -> [3] -> select [1] -> press Enter (default NO) -> back
-			"5", "3", "1", "", "0",
-			// 4. Restore backup -> [3] -> path -> pass -> press Enter (default NO) -> back
-			"8", "3", backupPath, "TestBackupPassword!2026", "", "0",
+			"3", // Manage
+			// 4. Restore backup -> Manage [5] -> [3] -> path -> pass -> press Enter (default NO) -> back
+			"5", "3", backupPath, "TestBackupPassword!2026", "", "0",
+			"6", // Advanced
+			// 1. Remove peer -> Advanced [6] -> [6] -> select [1] -> press Enter (default NO) -> back
+			"6", "6", "1", "", "0",
+			// 2. Stop service -> Advanced [8] -> [4] -> press Enter (default NO) -> back
+			"8", "4", "", "0",
+			// 3. Remove mapping -> Advanced [3] -> [3] -> select [1] -> press Enter (default NO) -> back
+			"3", "3", "1", "", "0",
+			"0", // Back from Advanced
+			"0", // Back from Manage
 			"q",
 		}, "\n") + "\n"
 
@@ -219,8 +227,10 @@ func TestMenuSafetyAndUXContracts(t *testing.T) {
 		}
 
 		script := strings.Join([]string{
-			"6", "1", "0", // Web Panel -> Show info -> back
-			"7", "1", "0", // Telegram Bot -> Show status -> back
+			"3",           // Manage
+			"3", "1", "0", // Web Panel -> Show info -> back
+			"6", "7", "1", "0", "0", // Advanced -> Telegram Bot -> Show status -> back -> back
+			"0", // Back from Manage
 			"q",
 		}, "\n") + "\n"
 

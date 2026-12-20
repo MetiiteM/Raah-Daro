@@ -874,6 +874,7 @@
     if ($("linktest-form")) $("linktest-form").addEventListener("submit", handleLinkTestSubmit);
     bindSpoofReview();
     if (typeof bindLocalProxyControls === "function") bindLocalProxyControls();
+    if (typeof initCoordinatorUI === "function") initCoordinatorUI();
     if ($("btn-start-speedtest")) $("btn-start-speedtest").addEventListener("click", runSpeedTest);
 
     // Tunnels & Ports

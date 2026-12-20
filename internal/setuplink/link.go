@@ -10,7 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 	"io"
 	"raah-daro/internal/tunnels"
-	"strings"
 )
 
 const prefix = "rd://"
@@ -39,21 +38,9 @@ func Encode(p tunnels.Profile) (string, error) {
 	b.Write(sum[:12])
 	return prefix + base64.RawURLEncoding.EncodeToString(b.Bytes()), nil
 }
-func Decode(link string) (tunnels.Profile, error) {
+func decodeV1Raw(compressed []byte) (tunnels.Profile, error) {
 	var zero tunnels.Profile
-	if !strings.HasPrefix(link, prefix) || len(link) > 2*bound || strings.ContainsAny(link, " \n\r\t") {
-		return zero, invalid
-	}
-	b, e := base64.RawURLEncoding.Strict().DecodeString(link[len(prefix):])
-	if e != nil || len(b) < 14 || b[0] != 1 {
-		return zero, invalid
-	}
-	n := len(b) - 12
-	sum := sha256.Sum256(b[:n])
-	if !bytes.Equal(b[n:], sum[:12]) {
-		return zero, invalid
-	}
-	buf := bytes.NewReader(b[1:n])
+	buf := bytes.NewReader(compressed)
 	r := flate.NewReader(buf)
 	defer r.Close()
 	raw, e := io.ReadAll(io.LimitReader(r, bound+1))
@@ -65,4 +52,12 @@ func Decode(link string) (tunnels.Profile, error) {
 		return zero, invalid
 	}
 	return f.Tunnels[0], nil
+}
+
+func Decode(link string) (tunnels.Profile, error) {
+	env, err := DecodeBundle(link)
+	if err != nil {
+		return tunnels.Profile{}, err
+	}
+	return env.Profile, nil
 }

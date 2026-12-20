@@ -1,639 +1,151 @@
 <!doctype html>
-<html lang="fa" dir="rtl" data-theme="dark">
+<html lang="fa" dir="rtl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>راه درو — کنسول پایش و مدیریت تونل</title>
-  <meta name="theme-color" content="#060911" id="meta-theme-color">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='24' height='24' rx='5' fill='%23060911' stroke='none'/%3E%3Cpath d='M4 16c3-7 13-7 16 0'/%3E%3Cpath d='M8.5 11c1.6-3.2 5.4-3.2 7 0'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=managed-v75">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raah-Daro v2.0</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <a href="#main-content" class="skip-link" data-i18n="skip_to_content">پرش به محتوای اصلی</a>
-  <div id="boot-screen" class="boot-screen">
-    <span class="spinner-sm" aria-hidden="true"></span>
-    <span data-i18n="boot_checking">در حال بررسی نشست...</span></div>
-  <div id="login-view" class="auth-screen hidden" role="region" aria-label="ورود به پنل راه درو">
-    <section class="auth-card">
-      <div class="auth-head">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none" stroke="var(--accent-text)" stroke-width="4" stroke-linecap="round"><path d="M4 34V21a18 18 0 0 1 36 0v13M12 34V21a10 10 0 0 1 20 0v13"/><path d="m20 36 2-12 2 12" stroke="var(--text-1)" stroke-width="2"/></svg>
-          </div>
-          <div>
-            <div class="brand-name"><span data-i18n="brand_name">راه درو</span> <span class="mono ltr-val brand-en">(Raah-Daro)</span></div>
-            <div class="brand-sub" id="login-sub-info" data-i18n="brand_sub">کنسول مدیریت تونل</div></div></div>
-        <div class="auth-head-actions">
-          <button type="button" class="btn btn-sm" id="btn-login-lang">English</button>
-          <button type="button" class="btn btn-sm" id="btn-login-theme" data-i18n="theme_light">تم روشن</button></div></div>
-      <div id="login-error" class="inline-error hidden" role="alert"></div>
-      <div id="login-passkey-section" class="hidden">
-        <button type="button" class="btn btn-primary btn-full" id="btn-passkey-signin">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <circle cx="7.5" cy="15.5" r="5.5"/> <path d="m21 2-9.6 9.6"/> <path d="m15.5 7.5 3 3L22 7l-3-3"/> </svg>
-          <span data-i18n="login_passkey_btn">ورود سریع با Passkey</span>
-        </button>
-        <div class="auth-divider" data-i18n="login_or_userpass">یا ورود با حساب کاربری</div></div>
-      <div id="login-passkey-note" class="notice-box is-warn hidden"></div>
-      <form id="login-form" class="auth-form">
-        <div id="login-userpass-fields" class="auth-form">
-          <div class="field"><label for="login-username" data-i18n="login_user_lbl">نام کاربری</label><input id="login-username" type="text" class="input ltr-val" autocomplete="username" placeholder="admin"></div>
-          <div class="field">
-            <label for="login-password" data-i18n="login_pass_lbl">رمز عبور</label>
-            <div class="input-wrap">
-              <input id="login-password" type="password" class="input has-toggle ltr-val" autocomplete="current-password" placeholder="••••••••">
-              <button type="button" class="eye-btn" id="btn-login-pass-eye" aria-label="نمایش یا مخفی‌سازی رمز عبور"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-            </div></div></div>
-        <div id="login-2fa-step" class="field hidden">
-          <label for="login-totp" data-i18n="login_totp_lbl">کد ۲FA / بازیابی</label>
-          <input id="login-totp" type="text" class="input mono ltr-val" autocomplete="one-time-code" placeholder="123456"></div>
-        <details id="login-token-details" class="auth-secondary-details hidden">
-          <summary data-i18n="login_bearer_sum">ورود با توکن دسترسی</summary>
-          <div class="field field-sp">
-            <label for="login-token" data-i18n="login_bearer_lbl">توکن پنل</label>
-            <input id="login-token" type="password" class="input ltr-val" autocomplete="off" placeholder="RAAH_DARO_PANEL_TOKEN"></div>
-        </details>
-        <div class="remember-row">
-          <label class="check-label">
-            <input id="login-remember" type="checkbox">
-            <span data-i18n="login_remember">مرا به خاطر بسپار (۷ روز)</span>
-          </label>
-          <span class="badge badge-muted mono ltr-val" id="login-tls-badge">TLS</span></div>
-        <button type="submit" class="btn btn-primary btn-full" id="btn-login-submit" data-i18n="login_submit">ورود به پنل</button>
-      </form></section></div>
-  <div class="shell hidden" id="app-shell">
-    <aside class="rail" aria-label="ناوبری اصلی کنسول">
-      <div class="rail-top">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none" stroke="var(--accent-text)" stroke-width="4" stroke-linecap="round"><path d="M4 34V21a18 18 0 0 1 36 0v13M12 34V21a10 10 0 0 1 20 0v13"/><path d="m20 36 2-12 2 12" stroke="var(--text-1)" stroke-width="2"/></svg>
-          </div>
-          <div>
-            <div class="brand-name" data-i18n="brand_name">راه درو</div>
-            <div class="brand-sub">
-              <span id="rail-role-label">گره</span>
-              <span>·</span>
-              <span class="mono ltr-val" id="rail-version">-</span></div></div></div>
-        <nav class="nav-list" role="tablist" aria-label="بخش‌های پنل">
-          <button type="button" class="nav-item" role="tab" aria-selected="true" aria-controls="view-overview" id="tab-btn-overview" data-tab="overview">
-            <span class="nav-label-wrap">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/> </svg>
-              <span data-i18n="tab_overview">نمای کلی</span>
-            </span>
-            <span class="nav-count ltr-val" id="nav-paths-count">0/0</span>
-          </button>
-          <button type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="view-linktest" id="tab-btn-linktest" data-tab="linktest">
-            <span class="nav-label-wrap">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <path d="M22 12h-4l-3 9L9 3l-3 9H2"/> </svg>
-              <span data-i18n="tab_linktest">آزمایش لینک</span>
-            </span>
-            <span class="nav-count ltr-val" id="nav-linktest-badge">—</span>
-          </button>
-          <button type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="view-tunnels" id="tab-btn-tunnels" data-tab="tunnels">
-            <span class="nav-label-wrap">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <path d="M4 7h12a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h12"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/> </svg>
-              <span data-i18n="tab_tunnels">تونل و پورت‌ها</span>
-            </span>
-            <span class="nav-count ltr-val" id="nav-maps-count">0</span>
-          </button>
-          <button type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="view-manage" id="tab-btn-manage" data-tab="manage">
-            <span class="nav-label-wrap">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/> </svg>
-              <span data-i18n="tab_manage">مدیریت</span>
-            </span>
-          </button>
-        </nav></div>
-      <div class="rail-foot">
-        <div class="rail-actions">
-          <button type="button" class="rail-btn" id="btn-lang" aria-label="تغییر زبان">
-<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/> </svg>
-            <span id="lang-btn-text">English</span>
-          </button>
-          <button type="button" class="rail-btn" id="btn-theme" aria-label="تغییر تم">
-<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/> </svg>
-            <span id="theme-lbl" data-i18n="theme_light">تم روشن</span>
-          </button>
-          <button type="button" class="rail-btn rail-btn-span" id="btn-logout">
-<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/> </svg>
-            <span data-i18n="logout">خروج</span>
-          </button></div></div>
-    </aside>
-    <div class="workspace">
-      <div class="mobile-bar">
-        <div class="brand">
-          <div class="brand-mark brand-mark-sm" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none" stroke="var(--accent-text)" stroke-width="4" stroke-linecap="round"><path d="M4 34V21a18 18 0 0 1 36 0v13M12 34V21a10 10 0 0 1 20 0v13"/><path d="m20 36 2-12 2 12" stroke="var(--text-1)" stroke-width="2"/></svg>
-          </div>
-          <div>
-            <div class="brand-name brand-name-sm" data-i18n="brand_name">راه درو</div>
-            <div class="brand-sub" id="mob-status-line">—</div></div></div>
-        <div class="mobile-bar-actions">
-          <button type="button" class="icon-btn" id="btn-lang-mob" aria-label="تغییر زبان">EN</button>
-          <button type="button" class="icon-btn" id="btn-theme-mob" aria-label="تغییر تم">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/> </svg>
-          </button>
-          <button type="button" class="icon-btn" id="btn-logout-mob" aria-label="خروج از پنل">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/> </svg>
-          </button></div></div>
-      <header class="topbar">
-        <div class="page-title-block">
-          <h1 class="page-title" id="page-title" data-i18n="tab_overview">نمای کلی</h1>
-          <div class="page-subtitle">
-            <span id="header-node-role">—</span>
-            <span>·</span>
-            <span class="mono ltr-val" id="header-node-id">-</span>
-            <span>·</span>
-            <span id="header-mode-label">—</span></div></div>
-        <div class="topbar-right">
-          <button type="button" class="btn btn-primary" id="open-test" data-jump="linktest" data-i18n="tab_linktest">آزمایش لینک</button>
-          <button type="button" class="btn" id="open-actions" data-i18n="actions">اقدامات</button>
-          <button type="button" class="live-pill" id="btn-live-toggle" aria-pressed="false">
-            <span class="dot" id="live-dot"></span>
-            <span id="live-text"><span data-i18n="live_label">زنده</span> · <span class="mono ltr-val" id="clock-readout">--:--:-- UTC</span></span>
-          </button>
-          <button type="button" class="btn btn-sm" id="btn-refresh-now" data-i18n="refresh_btn">بروزرسانی</button></div>
-      </header>
-      <div id="offline-diag-card" class="panel-box hidden" role="alert" style="margin:0 0 16px;border-color:var(--bad, #ef4444);">
-        <div class="panel-head">
-          <h2 class="panel-title" id="offline-diag-title">دیمن تانل آفلاین است</h2>
-          <span class="badge badge-bad mono ltr-val" id="offline-diag-reason">service_stopped</span></div>
-        <div class="panel-body">
-          <p id="offline-diag-summary" style="margin:0 0 8px;"></p>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <code class="mono ltr-val" id="offline-diag-cmd" style="padding:4px 8px;border-radius:6px;background:rgba(148,163,184,0.14);">sudo rd</code>
-            <span class="badge badge-muted mono ltr-val" id="offline-diag-source">—</span></div></div></div>
-      <main id="main-content" class="canvas" tabindex="-1">
-        <div id="global-loading-bar" class="inline-loading-bar hidden" role="status" aria-live="polite">
-          <span class="spinner-sm" aria-hidden="true"></span>
-          <span id="global-loading-text" data-i18n="loading_status">در حال دریافت وضعیت...</span></div>
-        <div id="global-error-box" class="inline-error hidden" role="alert">
-          <span id="global-error-text">—</span>
-          <button type="button" class="btn btn-sm" id="btn-global-retry" data-i18n="retry_btn">تلاش مجدد</button></div>
-        <div id="readonly-banner" class="notice-inline hidden">
-          <span data-i18n="readonly_notice">حالت پایش (فقط‌خواندنی)</span>
-          <button type="button" class="mini-link-btn" id="btn-goto-security" data-i18n="enable_in_manage">تنظیم در مدیریت</button></div>
-        <section id="view-overview" class="tab-view" role="tabpanel" aria-labelledby="tab-btn-overview">
-          <div class="overview-ledger" id="overview-hero-card">
-            <div class="topology" id="topology">
-              <div class="city"><svg aria-hidden="true" viewBox="0 0 220 100" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><path opacity=".18" d="M6 72 45 38 65 51 88 24 116 58 156 36 216 74"/><path opacity=".38" d="M5 89v-21h8v21"/><path opacity=".38" d="M15 89v-34h8v34"/><path opacity=".38" d="M25 89v-11h8v11"/><path opacity=".38" d="M35 89v-24h8v24"/><path opacity=".38" d="M45 89v-37h8v37"/><path opacity=".38" d="M55 89v-14h8v14"/><path opacity=".38" d="M65 89v-27h8v27"/><path opacity=".38" d="M75 89v-40h8v40"/><path opacity=".38" d="M85 89v-17h8v17"/><path opacity=".38" d="M95 89v-30h8v30"/><path opacity=".38" d="M105 89v-43h8v43"/><path opacity=".38" d="M115 89v-20h8v20"/><path opacity=".38" d="M125 89v-33h8v33"/><path opacity=".38" d="M135 89v-10h8v10"/><path opacity=".38" d="M145 89v-23h8v23"/><path opacity=".38" d="M155 89v-36h8v36"/><path opacity=".38" d="M165 89v-13h8v13"/><path opacity=".38" d="M175 89v-26h8v26"/><path opacity=".38" d="M185 89v-39h8v39"/><path opacity=".38" d="M195 89v-16h8v16"/><path opacity=".38" d="M205 89v-29h8v29"/><path fill="var(--bg-surface)" d="M74 89V70l11-5 8-19h24l9 19 11 5v19h-11q-21-47-42 0zM95 48l-4 19m24-19 4 19M155 89l2-45-6-10v-5h6l2-23 2 23h6v5l-6 10 2 45M151 34h16M156 41h6M47 89V53l8-9 8 9v36"/><path d="M2 89h216M22 94h40m15 0h84m8 0h23"/></svg><strong id="local-role"></strong><bdi id="local-id"></bdi></div>
-              <div class="route">
-                                <span class="status-pill is-muted" id="ov-status-pill">
-                  <span class="dot" id="ov-status-dot"></span>
-                  <span id="ov-status-text">—</span>
-                </span>
-                <bdi id="ov-active-carrier" class="mono"></bdi>
-<svg aria-hidden="true" viewBox="0 0 500 76" preserveAspectRatio="none" fill="none"> <path d="M10 38Q250 4 490 38" stroke="currentColor" opacity=".44" stroke-width="2"/> <path class="travel" d="M490 38Q250 4 10 38" stroke="currentColor" stroke-width="3" stroke-dasharray="14 48" stroke-linecap="round"/> <path class="backup-line" d="M10 38Q250 74 490 38" stroke-width="2" stroke-dasharray="5 7"/> <path d="M4 38h8m476 0h8" stroke="currentColor" stroke-width="8" stroke-linecap="round"/> </svg>
-                <span id="backup-caption"></span></div>
-              <div class="city"><svg aria-hidden="true" viewBox="0 0 220 100" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><path opacity=".18" d="M6 72 45 38 65 51 88 24 116 58 156 36 216 74"/><path opacity=".38" d="M5 89v-13h8v13"/><path opacity=".38" d="M15 89v-26h8v26"/><path opacity=".38" d="M25 89v-39h8v39"/><path opacity=".38" d="M35 89v-16h8v16"/><path opacity=".38" d="M45 89v-29h8v29"/><path opacity=".38" d="M55 89v-42h8v42"/><path opacity=".38" d="M65 89v-19h8v19"/><path opacity=".38" d="M75 89v-32h8v32"/><path opacity=".38" d="M85 89v-9h8v9"/><path opacity=".38" d="M95 89v-22h8v22"/><path opacity=".38" d="M105 89v-35h8v35"/><path opacity=".38" d="M115 89v-12h8v12"/><path opacity=".38" d="M125 89v-25h8v25"/><path opacity=".38" d="M135 89v-38h8v38"/><path opacity=".38" d="M145 89v-15h8v15"/><path opacity=".38" d="M155 89v-28h8v28"/><path opacity=".38" d="M165 89v-41h8v41"/><path opacity=".38" d="M175 89v-18h8v18"/><path opacity=".38" d="M185 89v-31h8v31"/><path opacity=".38" d="M195 89v-8h8v8"/><path opacity=".38" d="M205 89v-21h8v21"/><path fill="var(--bg-surface)" d="M51 89V40h7v-9h12v58M80 89V23l16-10v76M83 36h9m-9 8h9m-9 8h9m-9 8h9M105 89V37h6V16h7v21h6v52M115 16V3M136 89V33l16 9v47M168 89l2-42c-14-8-7-16 1-16l1-16 1 16c8 0 15 8 1 16l2 42M164 39h16"/><path d="M2 89h216M22 94h40m15 0h84m8 0h23"/></svg><strong id="peer-role"></strong><bdi id="ov-peer-id"></bdi></div>
-            </div>
-            <div class="kpi-ledger">
-              <div class="kpi-cell"><span class="kpi-label rx" data-i18n="rx_label">↓ دریافت</span><span id="rx-rate" class="kpi-value"></span></div>
-              <div class="kpi-cell"><span class="kpi-label tx" data-i18n="tx_label">↑ ارسال</span><span id="tx-rate" class="kpi-value"></span></div>
-              <div class="kpi-cell">
-                <span class="kpi-label" data-i18n="kpi_rtt_lbl">تأخیر (RTT)</span>
-                <span class="kpi-value" id="kpi-rtt"><bdi class="unit-val ltr-val mono" dir="ltr">—</bdi></span>
-                <span class="kpi-hint" id="kpi-jitter"><bdi class="unit-val ltr-val mono" dir="ltr">—</bdi></span></div>
-              <div class="kpi-cell">
-                <span class="kpi-label" data-i18n="kpi_loss_lbl">افت بسته (Loss)</span>
-                <span class="kpi-value" id="kpi-loss"><bdi class="unit-val ltr-val mono" dir="ltr">—</bdi></span>
-                <span class="kpi-hint" id="kpi-paths-hint"><span class="mono ltr-val">0/0</span></span></div></div></div>
-          <div class="overview-split">
-            <div class="panel-box">
-              <div class="panel-head">
-                <h2 class="panel-title" data-i18n="ov_trend_title">روند ترافیک و تأخیر</h2>
-                <bdi class="unit-val ltr-val" dir="ltr" id="chart-now"><span class="mono">0.0</span>&#160;<span class="unit-lbl">Mbps</span></bdi></div>
-              <div class="panel-body">
-                <div class="traffic-tools">
-                  <span class="rx" data-i18n="rx_label">↓ دریافت</span><span class="tx" data-i18n="tx_label">↑ ارسال</span>
-                  <select id="chart-window" class="input" aria-label="بازه زمانی نمودار"><option value="60">1 min</option><option value="300">5 min</option><option value="900" selected>15 min</option></select>
-                </div>
-                <div class="chart-stage">
-                  <div id="chart-empty" class="empty-inline hidden" data-i18n="chart_waiting">در انتظار نمونه ترافیک</div>
-<svg id="chart-svg" class="chart-svg" direction="ltr" viewBox="0 0 600 140" preserveAspectRatio="none" role="img" aria-label="Received and sent traffic"> <defs> <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1"> <stop offset="0%" stop-color="var(--accent-text)" stop-opacity="0.28"/> <stop offset="100%" stop-color="var(--accent-text)" stop-opacity="0.01"/> </linearGradient> </defs> <line x1="42" y1="24" x2="594" y2="24" stroke="var(--chart-grid)" stroke-dasharray="4 4"/> <line x1="42" y1="74" x2="594" y2="74" stroke="var(--chart-grid)" stroke-dasharray="4 4"/> <line x1="42" y1="124" x2="594" y2="124" stroke="var(--chart-grid)" stroke-dasharray="4 4"/> <text id="tick-hi" x="4" y="28" text-anchor="start" fill="var(--text-3)" font-size="11" font-family="var(--font-mono)">100</text> <text id="tick-mid" x="4" y="78" text-anchor="start" fill="var(--text-3)" font-size="11" font-family="var(--font-mono)">50</text> <text id="tick-lo" x="4" y="128" text-anchor="start" fill="var(--text-3)" font-size="11" font-family="var(--font-mono)">0</text> <path id="svg-area" fill="url(#areaFill)" d=""/> <path id="svg-bw" fill="none" stroke="var(--accent-text)" stroke-width="2.2" d=""/> <path id="svg-tx" fill="none" stroke="var(--info)" stroke-width="1.8"  d=""/> </svg>
-                </div>
-                <div class="chart-footer" id="chart-stats">
-                  <span><span data-i18n="stat_avg">میانگین:</span> <strong id="stat-avg"><bdi class="unit-val ltr-val" dir="ltr"><span class="mono">0.0</span>&#160;<span class="unit-lbl">Mbps</span></bdi></strong></span>
-                  <span><span data-i18n="stat_peak">اوج:</span> <strong id="stat-peak"><bdi class="unit-val ltr-val" dir="ltr"><span class="mono">0.0</span>&#160;<span class="unit-lbl">Mbps</span></bdi></strong></span>
-                  <span><span data-i18n="stat_min_rtt">کمینه RTT:</span> <strong id="stat-min-rtt"><bdi class="unit-val ltr-val mono" dir="ltr">—</bdi></strong></span></div></div>
-            </div>
-            <div class="panel-box">
-              <div class="panel-head"><h2 class="panel-title" data-i18n="recent_events">آخرین رویدادها</h2><button type="button" id="all-events" class="mini-link-btn" data-i18n="all_events">همهٔ رویدادها</button></div>
-              <div id="recent-events" class="panel-body"></div></div></div>
-          <div class="overview-split">
-            <div class="panel-box">
-              <div class="panel-head">
-                <h2 class="panel-title" data-i18n="ov_paths_title">مسیرهای زنده</h2>
-                <button type="button" class="mini-link-btn" data-jump="tunnels" data-i18n="view_all">مدیریت</button></div>
-              <div class="panel-body">
-                <div id="overview-paths" class="compact-list"></div></div></div>
-            <div class="panel-box">
-              <div class="panel-head"><h2 class="panel-title" data-i18n="node_summary">وضعیت گره</h2>
-                <span class="meta-chip" id="ov-uptime-chip">
-                  <span class="meta-k" data-i18n="uptime_lbl">آپتایم</span>
-                  <span id="ov-uptime"><bdi class="unit-val ltr-val mono" dir="ltr">—</bdi></span>
-                </span></div>
-              <div class="kpi-ledger node-totals">
-              <div class="kpi-cell">
-                <span class="kpi-label" data-i18n="kpi_streams_lbl">جریان‌های فعال</span>
-                <span class="kpi-value" id="kpi-streams"><span class="mono ltr-val">0</span></span>
-                <span class="kpi-hint" id="kpi-maps-hint"><span class="mono ltr-val">0</span></span></div>
-              <div class="kpi-cell">
-                <span class="kpi-label" data-i18n="kpi_traffic_lbl">حجم کل ترافیک</span>
-                <span class="kpi-value" id="kpi-bytes"><bdi class="unit-val ltr-val" dir="ltr"><span class="mono">0</span>&#160;<span class="unit-lbl">B</span></bdi></span>
-                <span class="kpi-hint" id="kpi-speed"><bdi class="unit-val ltr-val" dir="ltr"><span class="mono">0.0</span>&#160;<span class="unit-lbl">Mbps</span></bdi></span>
-              </div></div></div></div>
-          <div class="panel-box">
-            <div class="command-strip" id="ov-command-strip">
-              <div class="radial-cluster" aria-label="سنجش سلامت و منابع">
-                <div class="radial-card">
-<svg class="radial-svg" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true"> <circle class="radial-track" cx="28" cy="28" r="22"/> <circle class="radial-arc is-cobalt" id="gauge-health-arc" cx="28" cy="28" r="22" stroke-dasharray="0 138.2"/> </svg>
-                  <div class="radial-info">
-                    <strong class="mono ltr-val radial-num" id="gauge-health-val">—</strong>
-                    <span class="meta-k" data-i18n="gauge_health_lbl">سلامت مسیر</span></div></div>
-                <div class="radial-card">
-<svg class="radial-svg" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true"> <circle class="radial-track" cx="28" cy="28" r="22"/> <circle class="radial-arc is-sapphire" id="gauge-cpu-arc" cx="28" cy="28" r="22" stroke-dasharray="0 138.2"/> </svg>
-                  <div class="radial-info">
-                    <strong class="mono ltr-val radial-num" id="gauge-cpu-val">—</strong>
-                    <span class="meta-k">CPU</span></div></div>
-                <div class="radial-card">
-<svg class="radial-svg" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true"> <circle class="radial-track" cx="28" cy="28" r="22"/> <circle class="radial-arc is-ok" id="gauge-ram-arc" cx="28" cy="28" r="22" stroke-dasharray="0 138.2"/> </svg>
-                  <div class="radial-info">
-                    <strong class="mono ltr-val radial-num" id="gauge-ram-val">—</strong>
-                    <span class="meta-k" id="gauge-ram-sub">RAM</span></div></div></div>
-              <div class="opennet-bar">
-                <div class="opennet-chips">
-                  <span class="meta-chip">
-                    <span class="meta-k" data-i18n="ov_kernel_lbl">هسته و BBR</span>
-                    <strong class="mono ltr-val" id="ov-kernel-score">—</strong>
-                  </span>
-                  <span class="meta-chip" id="ov-net-google">
-                    <span class="meta-k">Google</span>
-                    <strong class="mono ltr-val" id="ov-google-rtt">—</strong>
-                  </span>
-                  <span class="meta-chip" id="ov-net-github">
-                    <span class="meta-k">GitHub</span>
-                    <strong class="mono ltr-val" id="ov-github-rtt">—</strong>
-                  </span></div>
-                <button type="button" class="btn btn-sm" id="btn-ov-probe-net" data-i18n="probe_opennet_btn">تست اینترنت آزاد</button></div></div>
-            <div class="quota-strip" id="ov-quota-strip">
-              <div class="quota-main">
-                <div class="quota-labels">
-                  <span class="meta-k" data-i18n="quota_lbl">سهمیه ترافیک</span>
-                  <strong class="mono ltr-val" id="ov-quota-text">—</strong></div>
-                <div class="quota-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Quota usage" id="ov-quota-bar-wrap">
-                  <div class="quota-fill" id="ov-quota-fill" style="width:0%"></div></div></div>
-              <div class="quota-meta">
-                <span class="badge badge-muted mono ltr-val" id="ov-restart-sched">—</span>
-                <button type="button" class="btn btn-sm ctrl-need" id="btn-ov-quota" data-i18n="quota_cfg_btn">تنظیم سهمیه</button></div></div></div>
-          <details class="panel-box" id="node-actions"><summary data-i18n="node_actions">اقدامات و اطلاعات نشست</summary>
-              <div class="quick-actions" role="group" aria-label="اقدامات سریع">
-                <button type="button" class="btn btn-sm btn-primary ctrl-need" id="btn-ov-copy-pair">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/> <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/> </svg>
-                  <span id="btn-ov-copy-pair-lbl" data-i18n="qa_copy_pair">کپی کد جفت‌سازی</span>
-                </button>
-                <button type="button" class="btn btn-sm" id="btn-ov-copy-setup" data-i18n="qa_copy_setup">کپی لینک تنظیمات</button>
-                <button type="button" class="btn btn-sm ctrl-need" id="btn-ov-paste-setup" data-i18n="qa_paste_setup">اعمال لینک تنظیمات</button>
-                <button type="button" class="btn btn-sm ctrl-need" id="btn-ov-drain" disabled><span id="btn-ov-drain-lbl" data-i18n="qa_drain">تخلیه مسیر</span></button>
-                <button type="button" class="btn btn-sm" id="btn-ov-restart">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/> </svg>
-                  <span data-i18n="qa_restart">راه‌اندازی مجدد</span>
-                </button></div>
-                    <div class="session-card">
-          <div class="kv-line">
-            <span data-i18n="session_user">کاربر</span>
-            <strong id="rail-auth-user" class="ltr-val">-</strong></div>
-          <div class="kv-line">
-            <span data-i18n="panel_path">مسیر پنل</span>
-            <span id="rail-base-path" class="secret-inline">—</span></div></div>
-          </details></section>
-        <section id="view-linktest" class="tab-view hidden" role="tabpanel" aria-labelledby="tab-btn-linktest">
-          <div class="panel-box coord-box" id="coord-panel">
-            <div class="panel-head">
-              <h2 class="panel-title" id="coord-title">تست اتصال دوطرفه همگام (Iran Coordinator)</h2>
-              <div class="head-actions">
-                <span class="badge badge-muted mono ltr-val" id="coord-phase-badge">idle</span>
-                <span class="badge badge-muted mono ltr-val" id="coord-pct-badge">0%</span></div></div>
-            <div class="panel-body">
-              <div class="coord-grid">
-                <div class="coord-card">
-                  <div class="coord-card-title" id="coord-iran-title">شروع تست روی سرور ایران (میزبان)</div>
-                  <div class="field"><label for="coord-iran-host" id="coord-host-lbl">آی‌پی عمومی ایران</label><input id="coord-iran-host" type="text" class="input mono ltr-val" placeholder="203.0.113.10" autocomplete="off" spellcheck="false"></div>
-                  <div class="head-actions" style="margin-top:10px;">
-                    <button type="button" class="btn btn-primary ctrl-need" id="btn-coord-start">شروع هماهنگ‌کننده ایران</button>
-                    <button type="button" class="btn btn-danger ctrl-need hidden" id="btn-coord-stop">توقف</button></div>
-                  <div id="coord-code-wrap" class="lt-serve-active hidden" style="margin-top:12px;">
-                    <div class="lt-code-head">
-                      <span class="meta-k" id="coord-code-lbl">کد/دستور اتصال خارج:</span></div>
-                    <div class="lt-code-row">
-                      <code class="mono ltr-val lt-code-text" id="coord-join-cmd">—</code>
-                      <button type="button" class="btn btn-sm btn-primary" id="btn-coord-copy">کپی</button></div></div></div>
-                <div class="coord-card">
-                  <div class="coord-card-title" id="coord-kharej-title">اتصال از سرور خارج</div>
-                  <div class="field"><label for="coord-join-input" id="coord-join-lbl">کد RD-TEST1|... از سرور ایران</label><input id="coord-join-input" type="text" class="input mono ltr-val" placeholder="RD-TEST1|203.0.113.10|..." autocomplete="off" spellcheck="false"></div>
-                  <div class="head-actions" style="margin-top:10px;">
-                    <button type="button" class="btn btn-primary ctrl-need" id="btn-coord-join">اتصال به تست ایران</button></div></div></div>
-              <div id="coord-results" class="hidden" style="margin-top:16px;">
-                <div id="coord-best-card" class="coord-best hidden">
-                  <div>
-                    <div class="coord-best-k">BEST SETTINGS</div>
-                    <div class="mono ltr-val" id="coord-best-summary">—</div></div>
-                  <button type="button" class="btn btn-primary ctrl-need" id="btn-coord-apply-winner">ساخت تانل با برنده</button></div>
-                <div class="coord-section-title">Reverse (Kharej → Iran)</div>
-                <div class="table-wrap">
-                  <table>
-                    <thead><tr><th>Protocol</th><th>Status</th><th>RTT</th><th>Loss</th><th>Up / Down</th><th>Score</th></tr></thead>
-                    <tbody id="coord-rev-tbody"></tbody></table></div>
-                <div class="coord-section-title" style="margin-top:14px;">Direct (Iran → Kharej)</div>
-                <div class="table-wrap">
-                  <table>
-                    <thead><tr><th>Protocol</th><th>Status</th><th>RTT</th><th>Loss</th><th>Up / Down</th><th>Score</th></tr></thead>
-                    <tbody id="coord-dir-tbody"></tbody></table></div></div></div></div></div></div></section>
-        <section id="view-tunnels" class="tab-view hidden" role="tabpanel" aria-labelledby="tab-btn-tunnels">
-          <section id="managed-box"></section>
-          <section id="profile-monitor"></section></section>
-        <section id="view-manage" class="tab-view hidden" role="tabpanel" aria-labelledby="tab-btn-manage">
-          <div class="subpills" role="tablist" aria-label="زیربخش‌های مدیریت">
-            <button type="button" class="subpill" role="tab" aria-selected="true" data-subtab="security" data-i18n="sub_security">امنیت و دسترسی</button>
-            <button type="button" class="subpill" role="tab" aria-selected="false" data-subtab="bot" data-i18n="sub_bot">ربات تلگرام</button>
-            <button type="button" class="subpill" role="tab" aria-selected="false" data-subtab="backup" data-i18n="sub_backup">بکاپ و بازیابی</button>
-            <button type="button" class="subpill" role="tab" aria-selected="false" data-subtab="doctor" data-i18n="sub_doctor">سلامت و لاگ</button>
-            <button type="button" class="subpill" role="tab" aria-selected="false" data-subtab="advanced">پیشرفته / لاگ</button></div>
-          <div id="manage-security" class="manage-pane">
-            <div class="manage-grid">
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="sec_access_title">درگاه، مسیر مخفی و TLS</h2>
-                  <span class="badge badge-info" id="set-tls-badge">-</span></div>
-                <div class="panel-body stack-gap">
-                  <div class="kv-banner">
-                    <span data-i18n="live_url_lbl">نشانی فعلی:</span>
-                    <span id="set-live-url" class="secret-inline">-</span></div>
-                  <div class="form-2col">
-                    <div class="field">
-                      <label for="set-listen-addr" data-i18n="listen_addr_lbl">نشانی شنود</label>
-                      <div class="input-row-inline">
-                        <input id="set-listen-addr" type="text" class="input mono ltr-val" placeholder="127.0.0.1:8088">
-                        <button type="button" class="btn btn-sm" id="btn-rand-port" data-i18n="rand_btn">تصادفی</button></div></div>
-                    <div class="field">
-                      <label for="set-base-path" data-i18n="base_path_lbl">مسیر مخفی</label>
-                      <div class="input-row-inline">
-                        <input id="set-base-path" type="password" class="input mono ltr-val" autocomplete="off" placeholder="/rd-••••/">
-                        <button type="button" class="btn btn-sm" id="btn-toggle-base-path" aria-pressed="false" data-i18n="show_btn">نمایش</button>
-                        <button type="button" class="btn btn-sm" id="btn-rand-path" data-i18n="rand_btn">تصادفی</button></div></div></div>
-                  <div class="field">
-                    <label for="set-tls-mode" data-i18n="tls_mode_lbl">حالت TLS</label>
-                    <select id="set-tls-mode" class="select-input">
-                      <option value="auto" data-i18n="tls_auto">خودکار (Self-Signed)</option>
-                      <option value="custom" data-i18n="tls_custom">گواهی دلخواه (Custom)</option>
-                      <option value="off" data-i18n="tls_off">خاموش (HTTP محلی)</option>
-                    </select></div>
-                  <div id="set-custom-tls-box" class="form-2col hidden">
-                    <div class="field"><label for="set-tls-cert" data-i18n="cert_path_lbl">فایل گواهی</label><input id="set-tls-cert" type="text" class="input mono ltr-val" placeholder="/var/lib/raah-daro/cert.pem"></div>
-                    <div class="field"><label for="set-tls-key" data-i18n="key_path_lbl">کلید خصوصی</label><input id="set-tls-key" type="text" class="input mono ltr-val" placeholder="/var/lib/raah-daro/key.pem"></div>
-                  </div>
-                  <div class="switch-row">
-                    <span class="switch-label" data-i18n="controls_switch_lbl">فعال‌سازی کنترل‌های مدیریتی</span>
-                    <button type="button" id="set-controls-switch" class="switch-btn" role="switch" aria-checked="false" aria-label="کنترل‌های مدیریتی"><span class="switch-knob"></span></button>
-                  </div>
-                  <div class="row-end">
-                    <button type="button" class="btn btn-primary" id="btn-save-panel-settings" data-i18n="save_apply_btn">ذخیره و اعمال</button></div></div></div>
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="domain_title">دامنه و گواهی SAN</h2>
-                  <span class="badge badge-info" id="domain-dns-badge">—</span></div>
-                <div class="panel-body stack-gap">
-                  <div class="field">
-                    <label for="set-domain-input" data-i18n="domain_input_lbl">نام دامنه</label>
-                    <div class="input-row-inline">
-                      <input id="set-domain-input" type="text" class="input mono ltr-val" placeholder="panel.example.com">
-                      <button type="button" class="btn btn-primary" id="btn-apply-domain" data-i18n="domain_apply_btn">ثبت دامنه</button></div></div>
-                  <div id="domain-sans-list" class="chip-wrap"></div>
-                  <div class="kv-banner">
-                    <span data-i18n="domain_direct_url">نشانی مستقیم:</span>
-                    <a id="set-domain-url-preview" href="#" target="_blank" rel="noopener" class="mono ltr-val link-accent">—</a></div></div></div>
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="cred_title">نام کاربری و رمز عبور</h2>
-                  <span class="badge badge-muted mono ltr-val" id="set-auth-method-badge">-</span></div>
-                <div class="panel-body stack-gap">
-                  <div class="field"><label for="cred-current-pass" data-i18n="cred_cur_lbl">رمز فعلی</label><input id="cred-current-pass" type="password" class="input ltr-val" autocomplete="current-password" placeholder="••••••••"></div>
-                  <div class="form-2col">
-                    <div class="field"><label for="cred-username" data-i18n="cred_user_lbl">نام کاربری</label><input id="cred-username" type="text" class="input ltr-val" autocomplete="username" placeholder="admin"></div>
-                    <div class="field"><label for="cred-new-pass" data-i18n="cred_new_lbl">رمز جدید</label><input id="cred-new-pass" type="password" class="input ltr-val" autocomplete="new-password" placeholder="••••••"></div>
-                  </div>
-                  <div class="row-end">
-                    <button type="button" class="btn btn-primary" id="btn-save-credentials" data-i18n="cred_save_btn">به‌روزرسانی رمز</button></div></div></div>
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="twofa_pk_title">۲FA آفلاین و Passkeys</h2>
-                  <span class="badge badge-muted" id="set-totp-badge">—</span></div>
-                <div class="panel-body stack-gap">
-                  <div id="totp-off-panel" class="stack-gap">
-                    <div>
-                      <button type="button" class="btn btn-primary btn-sm" id="btn-totp-setup" data-i18n="totp_setup_btn">راه‌اندازی TOTP QR</button></div>
-                    <div id="totp-wizard" class="hidden stack-gap">
-                      <div class="qr-wrap">
-                        <div class="qr-frame"><img id="totp-qr-img" alt="TOTP QR"></div>
-                        <div class="code-snippet ltr-val" id="totp-secret-text"></div></div>
-                      <div class="input-row-inline">
-                        <input id="totp-verify-code" type="text" inputmode="numeric" maxlength="6" class="input mono ltr-val" placeholder="123456" aria-label="کد تایید ۶ رقمی TOTP" autocomplete="one-time-code" spellcheck="false">
-                        <button type="button" class="btn btn-primary btn-sm" id="btn-totp-enable" data-i18n="totp_verify_btn">تأیید کد</button></div></div></div>
-                  <div id="totp-on-panel" class="hidden stack-gap">
-                    <div class="kv-banner">
-                      <span data-i18n="recovery_left_lbl">کد بازیابی باقی‌مانده:</span>
-                      <strong id="set-rec-remaining" class="mono ltr-val">0</strong></div>
-                    <div>
-                      <button type="button" class="btn btn-sm" id="btn-regen-recovery" data-i18n="regen_rec_btn">تولید مجدد کد</button></div>
-                    <div class="input-row-inline">
-                      <input id="totp-disable-pass" type="password" class="input ltr-val" placeholder="••••••••" aria-label="رمز عبور فعلی برای غیرفعال‌سازی" autocomplete="current-password">
-                      <button type="button" class="btn btn-sm btn-danger" id="btn-totp-disable" data-i18n="disable_2fa_btn">غیرفعال‌سازی</button></div></div>
-                  <div id="recovery-codes-box" class="hidden stack-gap">
-                    <div id="recovery-codes-grid" class="recovery-grid"></div></div>
-                  <hr class="divider-line">
-                  <div class="kv-line">
-                    <strong class="sub-mini" data-i18n="pk_heading">کلیدهای Passkey (WebAuthn)</strong>
-                    <span class="badge badge-muted ltr-val" id="set-pk-count-badge">0</span></div>
-                  <div id="pk-eligibility-box" class="notice-box">—</div>
-                  <div id="pk-enroll-row" class="input-row-inline">
-                    <input id="pk-label-input" type="text" class="input" placeholder="Laptop / Phone" aria-label="نام کلید Passkey" autocomplete="off">
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-pk-enroll" data-i18n="pk_add_btn">+ ثبت Passkey</button></div>
-                  <div id="pk-list" class="compact-list"></div></div></div></div></div>
-          <div id="manage-bot" class="manage-pane hidden">
-            <div class="panel-box">
-              <div class="panel-head">
-                <h2 class="panel-title" data-i18n="bot_title">ربات هشدار تلگرام</h2>
-                <span class="badge badge-muted" id="bot-service-badge">—</span></div>
-              <div class="panel-body stack-gap">
-                <div class="switch-row">
-                  <label for="bot-enabled-toggle" class="switch-label" data-i18n="bot_enable_lbl">فعال‌سازی ربات تلگرام</label>
-                  <input id="bot-enabled-toggle" type="checkbox" class="chk-lg" checked></div>
-                <div class="form-2col">
-                  <div class="field">
-                    <label for="bot-token-input" data-i18n="bot_token_lbl">توکن ربات (Bot Token)</label>
-                    <div class="input-wrap">
-                      <input id="bot-token-input" type="password" class="input has-toggle mono ltr-val" placeholder="123456:ABC…" autocomplete="off" spellcheck="false">
-                      <button type="button" class="eye-btn" id="btn-bot-token-eye" aria-label="نمایش توکن"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-                    </div></div>
-                  <div class="field"><label for="bot-chats-input" data-i18n="bot_chats_lbl">شناسه چت‌های مجاز</label><input id="bot-chats-input" type="text" class="input mono ltr-val" placeholder="12345678, 87654321"></div>
-                </div>
-                <div class="head-actions">
-                  <button type="button" class="btn btn-primary" id="btn-save-bot" data-i18n="bot_save_btn">ذخیره</button>
-                  <button type="button" class="btn" id="btn-test-bot" data-i18n="bot_test_btn">ارسال تست</button>
-                  <button type="button" class="btn" id="btn-restart-bot" data-i18n="bot_restart_btn">ری‌استارت سرویس</button></div></div></div></div>
-          <div id="manage-backup" class="manage-pane hidden">
-            <div class="manage-grid">
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="peers_title">همتاهای جفت‌شده</h2>
-                  <button type="button" class="btn btn-sm btn-primary ctrl-need" id="btn-open-pair" data-i18n="pair_center_btn">+ جفت‌سازی</button></div>
-                <div class="panel-body">
-                  <div class="table-wrap table-desktop">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th data-i18n="peer_col_id">شناسه</th>
-                          <th data-i18n="peer_col_role">نقش</th>
-                          <th data-i18n="peer_col_addr">نشانی</th>
-                          <th data-i18n="peer_col_fp">اثرانگشت</th>
-                          <th data-i18n="peer_col_act">حذف</th></tr></thead>
-                      <tbody id="peers-body"></tbody></table></div>
-                  <div id="peers-mobile" class="mobile-cards"></div></div></div>
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="backup_state_title">بکاپ و بازگشت نسخه</h2>
-                  <span class="badge badge-muted" id="updater-rollback-badge">—</span></div>
-                <div class="panel-body stack-gap">
-                  <div id="backup-status-rows" class="compact-list"></div>
-                  <div class="cli-action-list" id="backup-cli-list"></div></div></div></div></div>
-          <div id="manage-doctor" class="manage-pane hidden">
-            <div class="manage-grid">
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="doctor_title">سلامت گره (Doctor)</h2>
-                  <button type="button" class="btn btn-sm" id="btn-run-doctor" data-i18n="doctor_rerun_btn">اجرای مجدد</button></div>
-                <div class="panel-body">
-                  <div id="doctor-list" class="compact-list"></div></div></div>
-              <div class="panel-box">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="events_title">رخدادهای مسیر</h2>
-                  <span class="badge badge-muted mono ltr-val" id="events-seq">seq: 0</span></div>
-                <div class="panel-body">
-                  <div id="events-stream" class="log-stream"></div></div></div>
-              <div class="panel-box manage-span-full" id="ops-kernel-card">
-                <div class="panel-head">
-                  <div class="head-actions">
-                    <h2 class="panel-title" data-i18n="ops_kernel_title">بهینه‌سازی کرنل (BBR / MTU) و ساعت سیستم</h2>
-                    <span class="badge badge-info mono ltr-val" id="ops-kernel-badge">—</span></div>
-                  <div class="head-actions">
-                    <button type="button" class="btn btn-sm" id="btn-ops-clock-sync" data-i18n="ops_clock_btn">بررسی اختلاف ساعت</button>
-                    <button type="button" class="btn btn-sm btn-primary ctrl-need" id="btn-ops-tune" data-i18n="ops_tune_btn">اعمال بهینه‌سازی BBR/MTU</button></div></div>
-                <div class="panel-body">
-                  <div id="ops-kernel-list" class="ops-kernel-grid"></div></div></div>
-              <div class="panel-box manage-span-full">
-                <div class="panel-head">
-                  <h2 class="panel-title" data-i18n="logs_title">لاگ‌های سرویس</h2>
-                  <div class="head-actions">
-                    <select id="log-filter" class="select-sm" aria-label="فیلتر سطح گزارش">
-                      <option value="all" data-i18n="log_all">همه</option>
-                      <option value="ERROR">ERROR</option>
-                      <option value="WARN">WARN</option>
-                      <option value="INFO">INFO</option>
-                    </select>
-                    <button type="button" class="btn btn-sm" id="btn-clear-logs" data-i18n="clear_logs_btn">پاک‌کردن نما</button></div></div>
-                <div class="panel-body">
-                  <div id="log-stream" class="log-stream"></div></div></div></div></div>
-          <div id="manage-advanced" class="hidden" data-subpanel="advanced">
-            <div class="adv-drawer-body">
-          <div class="panel-box">
-            <div class="panel-head">
-              <h2 class="panel-title" data-i18n="mappings_title">جدول انتقال پورت‌ها</h2>
-              <div class="head-actions">
-                <button type="button" class="btn btn-sm" id="btn-scan-3xui" data-i18n="sync_xui_btn">همگام‌سازی Xray / 3x-ui</button>
-                <button type="button" class="btn btn-sm btn-primary ctrl-need" id="btn-add-map" data-i18n="add_port_btn">+ افزودن پورت</button></div></div>
-            <div class="table-wrap table-desktop">
-              <table>
-                <thead>
-                  <tr>
-                    <th data-i18n="map_col_route">مبدا ← مقصد</th>
-                    <th data-i18n="map_col_proto">پروتکل</th>
-                    <th data-i18n="map_col_proxy">PROXY v2</th>
-                    <th data-i18n="map_col_traffic">ترافیک / جریان</th>
-                    <th data-i18n="map_col_action">عملیات</th></tr></thead>
-                <tbody id="mappings-tbody"></tbody></table></div>
-            <div id="mappings-mobile" class="panel-body mobile-cards"></div></div>
-          <div class="panel-box">
-            <div class="panel-head">
-              <h2 class="panel-title" data-i18n="policy_title">سیاست مسیریابی</h2>
-              <div class="head-actions">
-                <span class="badge badge-ok mono ltr-val" id="tunnels-fallback-badge">PRIMARY</span>
-                <span class="badge badge-muted mono ltr-val" id="policy-pin-badge">—</span>
-                <button type="button" class="btn btn-sm ctrl-need" id="btn-unpin-all" data-i18n="unpin_btn">لغو پین</button></div></div>
-            <div class="panel-body">
-              <div class="segmented" id="policy-controls" role="group" aria-label="حالت مسیریابی">
-                <button type="button" class="seg-btn" data-mode="quality" aria-pressed="false" data-i18n="mode_quality">کیفیت‌محور</button>
-                <button type="button" class="seg-btn" data-mode="weighted" aria-pressed="false" data-i18n="mode_weighted">وزن‌دار</button>
-                <button type="button" class="seg-btn" data-mode="failover_only" aria-pressed="false" data-i18n="mode_failover">فقط جایگزین</button>
-                <button type="button" class="seg-btn" data-mode="hybrid" aria-pressed="false" data-i18n="mode_hybrid">ترکیبی</button>
-                <button type="button" class="seg-btn" data-mode="pinned" aria-pressed="false" data-i18n="mode_pinned">پین دستی</button></div>
-              <div class="fallback-bar">
-                <label class="scope-chk">
-                  <input type="checkbox" id="fb-enabled" class="ctrl-need">
-                  <span data-i18n="fb_enable_lbl">مسیر پشتیبان CDN (wss-tls)</span>
-                </label>
-                <input id="fb-endpoints" type="text" class="input mono ltr-val" placeholder="wss://cdn.example.com:443/rd-ws" aria-label="نشانی‌های پشتیبان wss-tls" autocomplete="off" spellcheck="false">
-                <button type="button" class="btn btn-sm btn-primary ctrl-need" id="btn-save-fallback" data-i18n="save_btn">ذخیره</button></div></div></div>
-          <div class="panel-box" id="local-proxy-box">
-            <div class="panel-head">
-              <h2 class="panel-title" data-i18n="local_proxy_title">پراکسی محلی (SOCKS5 / HTTP)</h2>
-              <span class="badge badge-muted mono ltr-val" id="lp-status-badge">—</span></div>
-            <div class="panel-body">
-              <div class="lt-serve-grid">
-                <div class="field">
-                  <label for="lp-kind" data-i18n="lp_kind_lbl">نوع پراکسی</label>
-                  <select id="lp-kind" class="select-input">
-                    <option value="socks5">SOCKS5</option>
-                    <option value="http">HTTP CONNECT</option>
-                  </select></div>
-                <div class="field"><label for="lp-bind" data-i18n="lp_bind_lbl">نشانی محلی (Loopback)</label><input id="lp-bind" type="text" class="input mono ltr-val" value="127.0.0.1:1080" placeholder="127.0.0.1:1080" autocomplete="off" spellcheck="false"></div>
-                <div class="lt-serve-actions">
-                  <button type="button" class="btn btn-primary ctrl-need" id="btn-lp-enable" data-i18n="lp_enable_btn">فعال‌سازی</button>
-                  <button type="button" class="btn btn-danger ctrl-need hidden" id="btn-lp-disable" data-i18n="lp_disable_btn">توقف</button></div></div>
-              <div class="form-2col" style="margin-top:12px;">
-                <div class="field"><label for="lp-user" data-i18n="lp_user_lbl">نام کاربری (اختیاری)</label><input id="lp-user" type="text" class="input ltr-val" placeholder="operator" autocomplete="off" spellcheck="false"></div>
-                <div class="field"><label for="lp-pass" data-i18n="lp_pass_lbl">رمز عبور (اختیاری)</label><input id="lp-pass" type="password" class="input ltr-val" placeholder="••••••••" autocomplete="new-password"></div>
-              </div></div></div>
-          <div class="section-label-row">
-            <h2 class="sub-heading" data-i18n="carriers_grid_title">حامل‌های شبکه</h2>
-            <span class="badge badge-muted mono ltr-val" id="carriers-count">0</span></div>
-          <div id="carriers-grid" class="carriers-grid"></div>
-          <div class="panel-box hidden" id="active-paths-box">
-            <div class="panel-head">
-              <h2 class="panel-title" data-i18n="live_paths_detail_title">مسیرهای فعال و اتصال‌دهنده‌ها</h2>
-              <span class="badge badge-muted mono ltr-val" id="connectors-count">0</span></div>
-            <div class="panel-body" id="live-paths-list"></div></div></div></section>
-      </main></div>
-    <nav class="mobile-tabs" role="tablist" aria-label="نوار پایین موبایل">
-      <button type="button" class="mtab-btn" role="tab" aria-selected="true" aria-controls="view-overview" data-tab="overview">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/> </svg>
-        <span data-i18n="tab_overview_short">نمای کلی</span>
-      </button>
-      <button type="button" class="mtab-btn" role="tab" aria-selected="false" aria-controls="view-linktest" data-tab="linktest">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <path d="M22 12h-4l-3 9L9 3l-3 9H2"/> </svg>
-        <span data-i18n="tab_linktest_short">تست لینک</span>
-      </button>
-      <button type="button" class="mtab-btn" role="tab" aria-selected="false" aria-controls="view-tunnels" data-tab="tunnels">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <path d="M4 7h12a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h12"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/> </svg>
-        <span data-i18n="tab_tunnels_short">تونل‌ها</span>
-      </button>
-      <button type="button" class="mtab-btn" role="tab" aria-selected="false" aria-controls="view-manage" data-tab="manage">
-<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"> <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/> </svg>
-        <span data-i18n="tab_manage_short">مدیریت</span>
-      </button>
-    </nav></div>
-  <div id="toast-region" class="toast-region" aria-live="polite"></div>
-  <div id="dialog-backdrop" class="dialog-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
-    <div class="dialog">
-      <div class="dialog-head">
-        <h2 id="dialog-title">—</h2>
-        <button type="button" class="btn btn-sm" id="dialog-close" data-i18n="close_btn">بستن</button></div>
-      <div id="dialog-body" class="dialog-body"></div>
-      <div id="dialog-foot" class="dialog-foot"></div></div></div>
-  <script src="./app.js?v=managed-v75"></script>
+<div id="auth-gate" class="auth-gate hidden" role="dialog" aria-labelledby="auth-title">
+<div class="auth-card">
+<div class="brand-mark">
+<span class="brand-dot" aria-hidden="true"></span>
+<span>RAAH-DARO</span>
+<span class="ver-pill ltr-val">v2.0</span>
+</div>
+<h1 id="auth-title" data-i18n="login_title">ورود به پنل راه درو</h1>
+<p class="muted" data-i18n="login_sub">احراز هویت امن برای مدیریت تانل‌ها</p>
+<form id="login-form" class="form-stack">
+<label class="field"><span data-i18n="username">نام کاربری</span><input id="login-user" class="input ltr-val" type="text" autocomplete="username"></label>
+<label class="field"><span data-i18n="password">رمز عبور</span><input id="login-pass" class="input ltr-val" type="password" autocomplete="current-password"></label>
+<label class="field"><span data-i18n="totp_opt">کد ۲FA (اختیاری)</span><input id="login-totp" class="input ltr-val" type="text" inputmode="numeric" maxlength="8" placeholder="000000"></label>
+<div id="login-error" class="form-err hidden" role="alert"></div>
+<button id="login-btn" class="btn btn-amber" type="submit" data-i18n="sign_in">ورود</button>
+</form>
+</div>
+</div>
+<div id="app-shell" class="app-shell hidden">
+<aside class="sidebar" aria-label="Main navigation">
+<div class="sidebar-brand">
+<span class="brand-dot" aria-hidden="true"></span>
+<span class="brand-name">RAAH-DARO</span>
+<span class="ver-pill ltr-val">v2</span>
+</div>
+<nav class="nav-list">
+<button class="nav-item active" data-view="dashboard" type="button">
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+<span data-i18n="nav_dashboard">داشبورد</span>
+</button>
+<button class="nav-item" data-view="tunnels" type="button">
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16M4 12l4-4M4 12l4 4M20 12l-4-4M20 12l-4 4"/></svg>
+<span data-i18n="nav_tunnels">تانل‌ها</span>
+</button>
+<button class="nav-item" data-view="test" type="button">
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+<span data-i18n="nav_test">تست اتصال</span>
+</button>
+<button class="nav-item" data-view="settings" type="button"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1"/></svg><span data-i18n="nav_settings">تنظیمات و عیب‌یابی</span></button>
+</nav>
+<div class="sidebar-foot">
+<button id="lang-toggle" class="btn btn-ghost btn-sm" type="button">EN / فارسی</button>
+<button id="logout-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="logout">خروج</button>
+</div>
+</aside>
+<main class="main">
+<header class="topbar">
+<div class="topbar-title">
+<h2 id="view-title" data-i18n="nav_dashboard">داشبورد</h2>
+<span id="daemon-pill" class="pill pill-off" data-i18n="offline">آفلاین</span>
+</div>
+<div class="topbar-actions">
+<span id="role-pill" class="pill pill-cyan ltr-val">NODE</span>
+<span class="pill pill-emerald ltr-val">Ed25519</span>
+</div>
+</header>
+<section id="view-dashboard" class="view">
+<div id="kpi-grid" class="kpi-grid"></div>
+<div class="card">
+<div class="card-head">
+<h3 data-i18n="quick_actions">دسترسی سریع</h3>
+</div>
+<div class="btn-row">
+<button id="qa-new-tunnel" class="btn btn-amber" type="button" data-i18n="new_tunnel">+ تانل جدید</button>
+<button id="qa-run-test" class="btn btn-ghost" type="button" data-i18n="run_conn_test">اجرای تست اتصال</button>
+<button id="qa-run-doctor" class="btn btn-ghost" type="button" data-i18n="run_doctor">اجرای عیب‌یابی</button>
+</div>
+</div>
+<div class="card">
+<div class="card-head"><h3 data-i18n="tunnels_summary">خلاصه تانل‌ها</h3></div>
+<div id="dash-tunnels-wrap" class="table-wrap"></div>
+</div>
+</section>
+<section id="view-tunnels" class="view hidden">
+<div class="view-toolbar">
+<div class="btn-row">
+<button id="btn-new-tunnel" class="btn btn-amber" type="button" data-i18n="new_tunnel">+ تانل جدید</button>
+<button id="btn-import-link" class="btn btn-ghost" type="button" data-i18n="import_rd">ایمپورت rd://</button>
+</div>
+<button id="btn-refresh-tunnels" class="btn btn-ghost btn-sm" type="button" data-i18n="refresh">بروزرسانی</button>
+</div>
+<div id="tunnels-grid" class="tunnels-grid"></div>
+</section>
+<section id="view-test" class="view hidden">
+<div class="split-grid">
+<div class="card">
+<div class="card-head"><h3 data-i18n="host_iran">میزبانی روی ایران (Coordinator)</h3></div>
+<label class="field"><span data-i18n="iran_pub_ip">آی‌پی عمومی ایران (اختیاری)</span><input id="coord-host-ip" class="input ltr-val" type="text" placeholder="203.0.113.10"></label>
+<div class="btn-row">
+<button id="btn-coord-start" class="btn btn-amber" type="button" data-i18n="start_test">شروع تست</button>
+<button id="btn-coord-stop" class="btn btn-ghost" type="button" data-i18n="stop_test">توقف</button>
+</div>
+<div id="coord-code-box" class="code-box hidden"></div>
+</div>
+<div class="card">
+<div class="card-head"><h3 data-i18n="join_kharej">اتصال از سرور خارج</h3></div>
+<label class="field"><span data-i18n="join_code_label">کد تست (RD-TEST1|...)</span><input id="coord-join-code" class="input ltr-val" type="text" placeholder="RD-TEST1|203.0.113.10|..."></label>
+<button id="btn-coord-join" class="btn btn-cyan" type="button" data-i18n="join_test">اتصال و همگام‌سازی</button>
+</div>
+</div>
+<div id="coord-meta" class="meta-strip"></div>
+<div id="coord-winner" class="card winner-card hidden"></div>
+<div class="card">
+<div class="card-head"><h3 class="ltr-val">Reverse (Kharej → Iran)</h3></div>
+<div id="coord-rev-table" class="table-wrap"></div>
+</div>
+<div class="card">
+<div class="card-head"><h3 class="ltr-val">Direct (Iran → Kharej)</h3></div>
+<div id="coord-dir-table" class="table-wrap"></div>
+</div>
+</section>
+<section id="view-settings" class="view hidden">
+<div class="subtabs" role="tablist">
+<button class="subtab active" data-subtab="doctor" type="button" role="tab" data-i18n="tab_doctor">عیب‌یابی (Doctor)</button>
+<button class="subtab" data-subtab="proxy" type="button" role="tab" data-i18n="tab_proxy">پروکسی محلی</button>
+<button class="subtab" data-subtab="access" type="button" role="tab" data-i18n="tab_access">دسترسی و امنیت</button>
+<button class="subtab" data-subtab="system" type="button" role="tab" data-i18n="tab_system">بکاپ و سیستم</button>
+</div>
+<div id="settings-body" class="card"></div>
+</section>
+</main>
+<nav class="mobile-nav" aria-label="Mobile navigation">
+<button class="mnav-item active" data-view="dashboard" type="button" data-i18n="nav_dashboard">داشبورد</button>
+<button class="mnav-item" data-view="tunnels" type="button" data-i18n="nav_tunnels">تانل‌ها</button>
+<button class="mnav-item" data-view="test" type="button" data-i18n="nav_test">تست</button>
+<button class="mnav-item" data-view="settings" type="button" data-i18n="nav_settings">تنظیمات</button>
+</nav>
+</div>
+<div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+<div class="modal-card">
+<div class="modal-head">
+<h3 id="modal-title"></h3>
+<button id="modal-close" class="btn btn-ghost btn-sm" type="button" aria-label="Close">×</button>
+</div>
+<div id="modal-body" class="modal-body"></div>
+<div id="modal-foot" class="modal-foot"></div>
+</div>
+</div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script src="app.js" defer></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ package web
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestEmbeddedStaticBundleMatchesModularSources(t *testing.T) {
 		}
 	}
 	sort.Strings(files)
-	if len(files) < 5 {
+	if len(files) < 3 {
 		t.Fatalf("expected modular JS sources in web/src/js, got %d files", len(files))
 	}
 
@@ -51,9 +52,67 @@ func TestEmbeddedStaticBundleMatchesModularSources(t *testing.T) {
 		t.Fatalf("web/static/app.js is out of sync with web/src/js/*.js; run 'make web' to rebuild")
 	}
 
-	// Enforce P2 XSS guardrail: innerHTML may appear only once (inside TRUSTED_SVGS setHTML).
-	if cnt := strings.Count(got, "innerHTML"); cnt != 1 {
-		t.Fatalf("expected exactly 1 innerHTML occurrence (inside setHTML), got %d", cnt)
+	// Zero innerHTML across the entire v2 Web Panel (strict XSS safety).
+	if cnt := strings.Count(got, "innerHTML"); cnt != 0 {
+		t.Fatalf("expected 0 innerHTML occurrences in v2 Web Panel, got %d", cnt)
+	}
+}
+
+func TestNoOrphanedDOMIDs(t *testing.T) {
+	htmlBytes, err := os.ReadFile(filepath.Join("static", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsBytes, err := os.ReadFile(filepath.Join("static", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(htmlBytes)
+	js := string(jsBytes)
+
+	re := regexp.MustCompile(`\$\("([a-zA-Z0-9_-]+)"\)`)
+	matches := re.FindAllStringSubmatch(js, -1)
+	seen := map[string]bool{}
+	for _, m := range matches {
+		id := m[1]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if !strings.Contains(html, `id="`+id+`"`) && !strings.Contains(js, `id: "`+id+`"`) {
+			t.Fatalf("orphaned DOM ID referenced in app.js: %q", id)
+		}
+	}
+	if len(seen) < 10 {
+		t.Fatalf("expected at least 10 DOM IDs checked, got %d", len(seen))
+	}
+}
+
+func TestNoLegacyOrExternalCDNInStatic(t *testing.T) {
+	forbidden := []string{
+		"raahdaro://",
+		"RD-SETUP1",
+		"googleapis.com",
+		"cdnjs",
+		"unpkg.com",
+		"jsdelivr.net",
+	}
+	total := 0
+	for _, name := range []string{"index.html", "style.css", "app.js"} {
+		b, err := os.ReadFile(filepath.Join("static", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += len(b)
+		s := string(b)
+		for _, tok := range forbidden {
+			if strings.Contains(s, tok) {
+				t.Fatalf("web/static/%s contains forbidden token %q", name, tok)
+			}
+		}
+	}
+	if total >= 50*1024 {
+		t.Fatalf("expected HTML+CSS+JS total under 50 KiB, got %d bytes", total)
 	}
 }
 

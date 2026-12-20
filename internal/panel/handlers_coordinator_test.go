@@ -95,9 +95,9 @@ func TestWebPanelRootCleanNoLegacyLinktestOrRaahdaro(t *testing.T) {
 			t.Fatalf("GET / leaked legacy marker %q", forbidden)
 		}
 	}
-	for _, want := range []string{`id="coord-panel"`, `id="managed-box"`, `id="profile-monitor"`} {
+	for _, want := range []string{`dir="rtl"`, `id="tunnels-grid"`, `id="coord-rev-table"`, `id="settings-body"`} {
 		if !bytes.Contains([]byte(body), []byte(want)) {
-			t.Fatalf("GET / missing required clean UI marker %s", want)
+			t.Fatalf("GET / missing required v2 UI marker %s", want)
 		}
 	}
 }

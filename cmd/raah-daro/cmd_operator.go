@@ -9,6 +9,7 @@ import (
 	"raah-daro/internal/api"
 	"raah-daro/internal/linktest"
 	"raah-daro/internal/localproxy"
+	"raah-daro/internal/menu"
 	"raah-daro/internal/setuplink"
 	"strings"
 	"time"
@@ -96,6 +97,25 @@ func runAddTunnel(args []string) error {
 	return nil
 }
 
+func runMigrate(args []string) error {
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	dir := fs.String("dir", defaultDataDir(), "node data directory")
+	envFile := fs.String("env-file", menu.DefaultDaemonEnvPath, "legacy daemon.env path")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	p, migrated, err := menu.MigrateLegacyDaemonEnv(*dir, *envFile)
+	if err != nil {
+		return err
+	}
+	if !migrated {
+		fmt.Println("No migration needed (tunnels.yaml already exists or legacy daemon.env is empty).")
+		return nil
+	}
+	fmt.Printf("Migrated legacy daemon.env -> tunnels.yaml profile %q (%s -> %s)\n", p.Name, p.Direction, p.Endpoint)
+	return nil
+}
+
 func runCoordTest(args []string) error {
 	usage := errors.New("usage: rd test host [--host IP] [--bind 0.0.0.0] [--port 0] | rd test join 'RD-TEST1|...'")
 	if len(args) == 0 {
@@ -111,27 +131,7 @@ func runCoordTest(args []string) error {
 		return err
 	}
 	ctx := context.Background()
-	printSnap := func(s linktest.CoordSnapshot) {
-		fmt.Printf("\n[%s] Phase=%s Progress=%d%% Peer=%v\n", s.UpdatedAt.Format("15:04:05"), s.Phase, s.Percent, s.PeerConnected)
-		fmt.Println("  --- REVERSE (Kharej -> Iran) ---")
-		for _, r := range s.ReverseRows {
-			fmt.Printf("  %-16s %-9s RTT=%6.1fms Loss=%5.1f%% Score=%d %s\n", r.Protocol, r.Status, r.RTTMs, r.LossPct, r.Score, r.Detail)
-		}
-		fmt.Println("  --- DIRECT (Iran -> Kharej) ---")
-		for _, r := range s.DirectRows {
-			fmt.Printf("  %-16s %-9s RTT=%6.1fms Loss=%5.1f%% Score=%d %s\n", r.Protocol, r.Status, r.RTTMs, r.LossPct, r.Score, r.Detail)
-		}
-		if s.Done {
-			fmt.Println("\n  === BEST SETTINGS ===")
-			if s.Best.BestReverse != nil {
-				fmt.Printf("  Best Reverse : %s (RTT %.1fms, Score %d)\n", s.Best.BestReverse.Protocol, s.Best.BestReverse.RTTMs, s.Best.BestReverse.Score)
-			}
-			if s.Best.BestDirect != nil {
-				fmt.Printf("  Best Direct  : %s (RTT %.1fms, Score %d)\n", s.Best.BestDirect.Protocol, s.Best.BestDirect.RTTMs, s.Best.BestDirect.Score)
-			}
-			fmt.Printf("  Preset=%s  PathMTU=%d  TCPMSSClamp=%d  Heartbeat=%ds\n", s.Best.RecommendedPreset, s.Best.PathMTU, s.Best.TCPMSSClamp, s.Best.HeartbeatSec)
-		}
-	}
+	renderer := linktest.NewCoordinatorRenderer(os.Stdout, isCharDevice(os.Stdout))
 
 	switch sub {
 	case "host":
@@ -151,7 +151,7 @@ func runCoordTest(args []string) error {
 		ch, unsub := coord.Subscribe()
 		defer unsub()
 		for s := range ch {
-			printSnap(s)
+			renderer.Render(s)
 			if s.Done {
 				if s.Error != "" {
 					return errors.New(s.Error)
@@ -166,14 +166,11 @@ func runCoordTest(args []string) error {
 		}
 		code := fs.Arg(0)
 		fmt.Println("Joining Iran Connection Test Coordinator...")
-		lastPhase := ""
-		_, err := linktest.JoinCoordinator(ctx, code, *bind, func(s linktest.CoordSnapshot) {
-			if s.Done || s.Phase != lastPhase || s.Percent%20 == 0 {
-				lastPhase = s.Phase
-				printSnap(s)
-			}
+		final, err := linktest.JoinCoordinator(ctx, code, *bind, func(s linktest.CoordSnapshot) {
+			renderer.Render(s)
 		})
 		if err == nil {
+			renderer.Render(final)
 			time.Sleep(50 * time.Millisecond)
 		}
 		return err

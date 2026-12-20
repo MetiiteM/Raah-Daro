@@ -87,8 +87,9 @@ func Run(opts Options) Report {
 	// 1. Directory & Identity integrity (read-only)
 	add(checkIdentity(opts.DataDir))
 
-	// 2. Peer, Mapping & Policy stores integrity and permissions
+	// 2. Peer, Mapping, tunnels.yaml & Policy stores integrity and permissions
 	add(checkPeersAndMappings(opts.DataDir))
+	add(checkTunnelsYAML(opts.DataDir))
 	add(checkPolicy(opts.DataDir))
 
 	// 3. Daemon runtime socket check (read-only GET /v1/status)

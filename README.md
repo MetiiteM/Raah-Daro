@@ -1,6 +1,6 @@
-# Raah-Daro
+# Raah-Daro v2.0
 
-Encrypted server-to-server tunnels with direct and reverse connections, automatic failover, and a terminal menu.
+Encrypted server-to-server tunnels with Ed25519 mTLS 1.3, direct and reverse connections, 10 transports + optional L3 TUN, a clean 5-file terminal CLI, and a featherweight self-hosted Web Panel.
 
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-007D9C)](go.mod)
 [![Linux amd64 and arm64](https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-334155)](https://github.com/MetiiteM/Raah-Daro/releases)
@@ -20,7 +20,7 @@ On a fresh interactive install, the 3-entry menu opens automatically:
 
 1. **Setup Iran** — choose Reverse (recommended) or Direct, pick Quick or Custom, choose from 10 transports (or L3 TUN), save directly to `tunnels.yaml`, and copy the single generated `rd://...` link (with terminal QR code).
 2. **Setup Kharej** — paste the `rd://...` link (or run `sudo rd addtunnel 'rd://...'`) for 1-step instant sync and Ed25519 peer trust.
-3. **Manage** — Tunnels, Iran-hosted Connection Test coordinator, Web Panel, Local Proxy, Backup & Restore, and Advanced tools (including non-destructive legacy `daemon.env` migration).
+3. **Manage** — Tunnels (card/table manager with diff preview & live handshake verification), Iran-hosted Connection Test coordinator (in-place ANSI dual-sync), Web Panel, Local Proxy, Doctor (`--mask` IP-safe reports), Backup & Restore, and System tools (including non-destructive `rd migrate` from legacy `daemon.env`).
 
 To reopen the menu from a root SSH session, run:
 
@@ -76,7 +76,9 @@ sudo bash install.sh --offline ./raah-daro-linux-amd64
 | Inspect node status | `sudo rd status --dir /var/lib/raah-daro` |
 | Check the daemon | `sudo systemctl status raah-daro` |
 | Follow logs | `sudo journalctl -fu raah-daro` |
-| Compare both directions | `rd linktest run --host HOST --token TOKEN --direction both` |
+| Inspect node diagnostics | `sudo rd doctor --mask` |
+| Migrate legacy `daemon.env` | `sudo rd migrate` |
+| Compare both directions | `rd test host --host IRAN_IP` |
 | List installer options | `bash install.sh --help` |
 
 See the [operator guide](docs/GUIDE.md) for updates, rollback, and removal, or browse the [documentation](docs/).

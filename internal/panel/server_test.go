@@ -206,7 +206,7 @@ func TestPanelReadOnlyAndAuthEnforcement(t *testing.T) {
 			t.Fatalf("missing security headers on %s: %+v", asset, resp.Header)
 		}
 		if asset == "/" && !strings.Contains(string(bodyBytes), `dir="rtl"`) {
-			t.Fatalf("expected Persian RTL index.html")
+			t.Fatalf("expected Persian RTL Raah-Daro v2 index.html")
 		}
 	}
 
@@ -669,10 +669,10 @@ func TestPanelInteractiveControlsAndCSRFEnforcement(t *testing.T) {
 		asset  string
 		needle string
 	}{
-		{"/", `id="policy-controls"`},
-		{"/", `id="peers-body"`},
-		{"/app.js", `/api/v1/capabilities`},
-		{"/app.js", `/api/v1/peers/remove`},
+		{"/", `id="tunnels-grid"`},
+		{"/", `id="coord-rev-table"`},
+		{"/app.js", `/api/v1/tunnels`},
+		{"/style.css", `--amber`},
 	} {
 		resp, err := cli.Get(baseURL + check.asset)
 		if err != nil {

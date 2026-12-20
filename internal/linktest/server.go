@@ -815,10 +815,6 @@ func (s *Server) serveSplitHTTPProbe(c net.Conn, br *bufio.Reader, req *http.Req
 		}
 		switch req.Method {
 		case http.MethodGet:
-			hdr := "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-			if _, err := io.WriteString(c, hdr); err != nil {
-				return
-			}
 			upR, upW := io.Pipe()
 			sc := &ltSplitConn{
 				sid:      sid,
@@ -829,15 +825,23 @@ func (s *Server) serveSplitHTTPProbe(c net.Conn, br *bufio.Reader, req *http.Req
 			}
 			sc.onClose = func() {
 				s.splitMu.Lock()
-				delete(s.splitSessions, sid)
+				if s.splitSessions[sid] == sc {
+					delete(s.splitSessions, sid)
+				}
 				s.splitMu.Unlock()
 			}
+			// Register session BEFORE writing 200 OK so the client's first POST never races ahead and hits 404.
 			s.splitMu.Lock()
 			prev := s.splitSessions[sid]
 			s.splitSessions[sid] = sc
 			s.splitMu.Unlock()
 			if prev != nil {
 				_ = prev.Close()
+			}
+			hdr := "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+			if _, err := io.WriteString(c, hdr); err != nil {
+				_ = sc.Close()
+				return
 			}
 
 			go func() {

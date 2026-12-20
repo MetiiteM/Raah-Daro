@@ -2,6 +2,23 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v2.0.0-alpha.2 — Phase 2: Clean-Slate Terminal CLI (`sudo rd`) with Distinct Raah-Daro Identity
+
+### Removed
+- Deleted all remaining legacy CLI menu bloat from `internal/menu/`: `menu_identity.go`, `menu_routing.go`, `menu_service.go`, `menu_v11.go`, `menu_ops.go`, `menu_panel.go`, `envfile.go`, `operator.go`, `prompt_helpers.go`, `systemd.go`, `tunnels_ui.go`, `ui.go`, `migrate.go`, plus obsolete legacy menu tests (`catalog_test.go`, `menu_safety_test.go`, `menu_test.go`, `menu_v11_test.go`).
+
+### Added (Clean 5-File Architecture)
+- **`internal/menu/compat.go`**: Minimal compatibility shims (`DaemonArgs`, `ValidateDaemonArgsPorts`, `ProbeLocalBindAvailability`, `ProbeEndpointPortFree`, `MigrateLegacyDaemonEnv`, `ServiceRunner`/`SystemdRunner`).
+- **`internal/menu/theme.go`**: Distinct **Raah-Daro v2** obsidian/amber/emerald/cyan terminal palette (`NoColor` fallback), role pills (`IRAN / PRIMARY`, `KHAREJ / SECONDARY`, `UNCONFIGURED`), compact 3-line status strip, and crisp prompts.
+- **`internal/menu/menu.go`**: Clean 3-entry main menu (`[1] Setup Iran`, `[2] Setup Kharej`, `[3] Manage`, `[0] Exit`).
+- **`internal/menu/setup.go`**:
+  - **`[1] Setup Iran`**: 4-step guided flow (`Direction` -> `Quick/Custom` -> `10 Transports + L3 TUN` -> `Endpoint & Live Port Probe`), atomic `tunnels.SaveAtomic`, daemon-hosted bootstrap via `EnsureDaemonBootstrap`, and ONE `rd://` link + `sudo rd addtunnel` + UTF-8 QR.
+  - **`[2] Setup Kharej`**: 1-step `rd://` sync (reciprocal Ed25519 trust + inverted `ForceEndpointHost`) and dedicated `secondary`-role Manual setup, both verified immediately via `tunnels.VerifyTunnelHandshake`.
+- **`internal/menu/manage.go`**: Flat `[3] Manage` submenu with `[1] Tunnels` (numbered table, role-aware add, import `rd://`, edit with diff preview, verify handshake, logs, atomic delete), `[2] Connection Test` (in-place ANSI `CoordinatorRenderer` + winner pre-fill), `[3] Web Panel`, `[4] Local Proxy`, `[5] Doctor & Diagnostics` (`[m]` IP-masked report), `[6] Backup & Restore` (`.rdbak`), and `[7] System` (`rd migrate`, BBR/Xray hints, service controls/logs).
+
+### Verified
+- Added `internal/menu/menu_v2_test.go` covering the 3-entry status strip, `Setup Iran` (reverse & direct), `Setup Kharej` (`rd://` import + manual), role-aware add, IP-masked doctor export, in-place ANSI renderer, and idempotent `MigrateLegacyDaemonEnv`.
+
 ## v2.0.0-alpha.1 — Phase 1: Legacy Purge, Unified Engine, In-Place Dual-Sync Test & Clean v2 API
 
 ### Removed (Legacy Debt Purge)

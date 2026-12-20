@@ -301,18 +301,13 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		m.pause()
 		return false
 	}
-	var stopBoot func()
 	if dir == "reverse" {
-		if bPort, stopFn, bErr := setuplink.StartBootstrapListener(ctx, m.opts.DataDir, "0.0.0.0:0"); bErr == nil {
+		if bPort, bErr := setuplink.EnsureDaemonBootstrap(ctx, m.opts.DataDir, m.opts.SocketPath); bErr == nil && bPort > 0 {
 			env.BootstrapPort = bPort
-			stopBoot = stopFn
 		}
 	}
 	link, err := setuplink.EncodeBundle(env)
 	if err != nil {
-		if stopBoot != nil {
-			stopBoot()
-		}
 		m.errMsg("Saved tunnel, but failed to encode rd:// link: " + err.Error())
 		m.pause()
 		return false
@@ -329,13 +324,10 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 	if qr, qerr := panel.RenderQRTerminalUTF8(link, !m.opts.NoColor); qerr == nil && qr != "" {
 		m.println(qr)
 	}
-	if stopBoot != nil {
-		m.info(fmt.Sprintf("Bootstrap TLS 1.3 listener active on port %d — press Enter ONLY after Kharej connects (or to close).", env.BootstrapPort))
-		m.pause()
-		stopBoot()
-	} else {
-		m.pause()
+	if env.BootstrapPort > 0 {
+		m.info(fmt.Sprintf("Background TLS 1.3 bootstrap active on port %d (15m TTL) — safe to return to menu anytime.", env.BootstrapPort))
 	}
+	m.pause()
 	return false
 }
 
@@ -558,10 +550,9 @@ func (m *Menu) menuManageV11(ctx context.Context) bool {
 		case "0", "b", "q", "":
 			return false
 		case "1":
-			if m.profiles(ctx) {
+			if m.menuTunnelsManager(ctx) {
 				return true
 			}
-			m.pause()
 		case "2":
 			if m.runCoordTestMenu(ctx) {
 				return true

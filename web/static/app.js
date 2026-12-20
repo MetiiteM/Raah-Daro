@@ -920,13 +920,14 @@ if (typeof refreshLinkTestServeStatus === "function") {
 refreshLinkTestServeStatus().catch(function () {});
 }
 } else if (tab === "tunnels") {
+if (typeof window.rdAutoLoadTunnels === "function") window.rdAutoLoadTunnels();
 if (typeof refreshLocalProxyStatus === "function") refreshLocalProxyStatus();
 } else if (tab === "manage") {
 loadManageData().catch(function () {});
 }
 }
 function setManageSubtab(subtab) {
-const valid = ["security", "bot", "backup", "doctor"];
+const valid = ["security", "bot", "backup", "doctor", "advanced"];
 if (valid.indexOf(subtab) === -1) subtab = "security";
 state.manageSubtab = subtab;
 try { localStorage.setItem(SUBTAB_KEY, subtab); } catch (_) {}
@@ -943,6 +944,8 @@ if (subtab === "security" || subtab === "backup") {
 loadManageData().catch(function () {});
 } else if (subtab === "bot") {
 loadBotStatus().catch(function () {});
+} else if (subtab === "advanced") {
+if (typeof refreshLocalProxyStatus === "function") refreshLocalProxyStatus();
 }
 }
 async function initAuthSession() {
@@ -2426,19 +2429,6 @@ const b = el("button",{id,type:"button",class:"btn"+(primary?" btn-primary":""),
 b.addEventListener("click",handler);
 return b;
 }
-function profileLink(id,p){
-const raw=JSON.stringify({v:1,from:id,to:p.Peer,profile:p});
-const bytes=new TextEncoder().encode(raw);
-if(bytes.length>96000)throw Error("Profile too large");
-return "raahdaro://"+btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
-}
-function peerProfile(raw,view){
-if(!/^raahdaro:\/\/[\w-]{8,128000}$/.test(raw))throw Error("Invalid setup link");
-const buffer=Uint8Array.from(atob(raw.slice("raahdaro://".length).replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
-const {v,from,to,profile:p}=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer));
-if(v!==1||to!==view.id||!(view.peers||[]).includes(from)||p.Peer!==to||!["direct","reverse"].includes(p.Direction)||!Array.isArray(p.Mappings||[])||p.Mappings?.length>256)throw Error(managedText("Check paired nodes and link","لینک و شناسهٔ دو گره را بررسی کنید"));
-return {...p,Peer:from,Direction:p.Direction==="direct"?"reverse":"direct",Enabled:false};
-}
 async function switchLocal(row,b){
 openConfirmModal({
 title: managedText("Toggle tunnel", "تغییر وضعیت تونل"),
@@ -2470,9 +2460,8 @@ clearEl(box);
 box.dataset.lang = state.lang;
 const txt = managedText;
 const header = el("div",{class:"mg-toolbar"});
-const action = managedButton("mg-open",txt("Manage nodes","مدیریت گره‌ها"),()=>load(""));
-const label = el("strong",{text:txt("Tunnel management","مدیریت تونل‌ها")});
-header.append(label,action);
+const label = el("strong",{text:txt("Tunnels","تانل‌ها")});
+header.append(label);
 const body = el("div",{class:"mg-list"});
 const reports = el("div",{class:"mg-report","aria-live":"polite"});
 const note = el("div",{role:"status",class:"mg-note"});
@@ -2480,6 +2469,8 @@ box.append(header,note,body,reports);
 let nodes=[], epoch=0, localID="", selected="", running=false;
 const request = data=>apiPost("/api/v1/managed",data);
 const fail = e=>{note.textContent=e.message||String(e);};
+window.rdAutoLoadTunnels = () => load(selected || "");
+load("");
 async function load(node) {
 const seq=++epoch;
 if(node!==selected&&!running)clearEl(reports);
@@ -2503,34 +2494,31 @@ select.value=node;
 select.onchange=()=>load(select.value);
 header.append(select,managedButton("mg-refresh",txt("Refresh","تازه‌سازی"),()=>load(select.value)));
 if(view.writable) header.append(managedButton("mg-new",txt("New tunnel","ساخت تونل"),ev=>editor(view,node,null,ev.currentTarget),true));
-if(view.writable)header.append(managedButton("mg-import",txt("Import rd:// link","ورود لینک rd://"),ev=>{
-const ta=el("textarea",{class:"input mono ltr-val",rows:"3",placeholder:"rd://...  (or raahdaro://...)",autocomplete:"off",spellcheck:"false"});
+if(view.writable)header.append(managedButton("mg-import",txt("Import rd:// Link","ورود لینک rd://"),ev=>{
+const ta=el("textarea",{class:"input mono ltr-val",rows:"3",placeholder:"rd://...",autocomplete:"off",spellcheck:"false"});
 const errBox=el("div",{class:"inline-error hidden",role:"alert"});
 const body=el("div",{class:"stack-gap"},
-el("small",{text:txt("Paste a trusted rd:// profile link or legacy raahdaro:// link. Review ports before saving.","لینک معتبر rd:// یا raahdaro:// را وارد کنید. پیش از ذخیره پورت‌ها را بررسی کنید.")}),
+el("small",{text:txt("Paste a trusted unified rd:// setup link (auto-trusts peer Ed25519 key via bootstrap).","لینک معتبر rd:// را وارد کنید (اعتماد متقابل کلید Ed25519 به‌صورت خودکار انجام می‌شود).")}),
 ta,errBox);
 const applyBtn=managedButton("mg-import-apply",txt("Import","ورود و بررسی"),async()=>{
 const raw=ta.value.trim();
 if(!raw)return;
 errBox.classList.add("hidden");
-if(raw.startsWith("rd://") && !node){
+if(!raw.startsWith("rd://")){
+errBox.textContent=txt("Expected an rd:// setup link.","لینک باید با rd:// شروع شود.");
+errBox.classList.remove("hidden");
+return;
+}
 applyBtn.disabled=true;
 try{
 const next=await apiPost("/api/v1/tunnels/link/apply",{link:raw});
 closeModal();
-++epoch;draw(next,node);
-toast(txt("Profile imported from rd:// link","پروفایل از لینک rd:// وارد شد"),"ok");
+await load(node);
+if(next&&next.profile)toast(txt("Profile imported from rd:// link","پروفایل از لینک rd:// وارد شد"),"ok");
 }catch(e){errBox.textContent=e.message||String(e);errBox.classList.remove("hidden");}
 finally{applyBtn.disabled=false;}
-}else{
-try{
-const parsed=peerProfile(raw,view);
-closeModal();
-editor(view,node,null,ev.currentTarget,parsed);
-}catch(e){errBox.textContent=e.message||String(e);errBox.classList.remove("hidden");}
-}
 },true);
-openModal(txt("Import setup link","ورود لینک راه‌اندازی"),body,[managedButton(null,txt("Cancel","انصراف"),closeModal),applyBtn],ev.currentTarget);
+openModal(txt("Import rd:// Setup Link","ورود لینک راه‌اندازی rd://"),body,[managedButton(null,txt("Cancel","انصراف"),closeModal),applyBtn],ev.currentTarget);
 }));
 if(node){
 const btn=managedButton("mg-test",txt("Test both directions","تست خودکار دوطرفه"),()=>startTest(node));
@@ -2556,13 +2544,17 @@ line.append(el("div",null,el("strong",{text:p.Name}),el("small",{dir:"ltr",class
 el("span",{class:"badge "+(live&&live.state==="UP"?"badge-ok":live&&live.state==="LIMIT_REACHED"?"badge-bad":"badge-muted"),text:live?live.state:"—"}));
 line.firstChild.append(profileQuota({...live,quota_gb:p.QuotaGB||0}));
 if(!node){
-line.append(managedButton(null,txt("rd://","لینک rd://"),async ev=>{
+line.append(managedButton(null,txt("Share rd:// & QR","اشتراک rd:// و QR"),async ev=>{
 try{
 const res=await apiGet("/api/v1/tunnels/link?name="+encodeURIComponent(p.Name));
 const ta=el("textarea",{class:"input mono ltr-val",rows:"3",readonly:""});
 ta.readOnly=true; ta.value=(res&&res.link)||"";
+const content=el("div",{class:"stack-gap"},ta);
+if(res&&res.qr_data_uri){
+content.append(el("div",{class:"qr-wrap"},el("div",{class:"qr-frame"},el("img",{src:res.qr_data_uri,alt:"rd:// QR"}))));
+}
 const copyBtn=managedButton(null,txt("Copy link","کپی لینک"),()=>copyToClipboard(ta.value,copyBtn,txt("Copied","کپی شد")),true);
-openModal(txt("Setup link (rd://)","لینک راه‌اندازی (rd://)")+" · "+p.Name,el("div",{class:"stack-gap"},ta),
+openModal(txt("Setup link (rd://)","لینک راه‌اندازی (rd://)")+" · "+p.Name,content,
 [managedButton(null,txt("Close","بستن"),closeModal),copyBtn],ev.currentTarget);
 }catch(e){toast(e.message||String(e),"bad");}
 }));
@@ -2737,19 +2729,11 @@ const prev=managedButton("mg-prev",txt("Back","قبلی"),()=>show(step-1));
 const next=managedButton("mg-next",txt("Next","بعدی"),()=>form.requestSubmit(),true);
 function review(){
 const q=collect(); clearEl(summary);
-const link=el("textarea",{readonly:"",dir:"ltr","aria-label":"Setup link"});
-link.readOnly=true;
-const refresh=()=>link.value=profileLink(view.id,collect());
-refresh();
 summary.append(el("strong",{text:q.Name+" · "+q.Direction+" · "+q.Preset}),
 el("bdi",{text:q.Endpoint+" · "+(q.Enabled?"ON":"OFF")}),
 profileQuota({quota_gb:q.QuotaGB}),el("small",{text:txt("Peer","همتا")+" · "+q.Peer}),
 ...q.Mappings.map(m=>el("bdi",{dir:"ltr",text:m.Listen+" → "+m.Target+" · "+m.Proxy})),
-el("small",{text:txt("Private configuration. Peer imports disabled with opposite direction. Verify bind addresses and ports.","تنظیمات خصوصی است. سمت مقابل با جهت مکمل و حالت خاموش وارد می‌شود. نشانی و پورت‌ها را بررسی کنید.")}),
-link,managedButton("mg-copy",txt("Copy setup link","کپی لینک راه‌اندازی"),async ev=>{
-const b=ev.currentTarget;refresh();
-try{await navigator.clipboard.writeText(link.value);b.textContent=txt("Copied","کپی شد");}catch{link.focus();link.select();}
-}));
+el("small",{text:txt("After saving, click Share rd:// & QR on the tunnel card to get the 1-step peer link.","پس از ذخیره، روی کارت تونل دکمه اشتراک rd:// و QR را بزنید.")}));
 }
 function show(i){
 step=i;prev.hidden=!wizard||i===0;next.hidden=!wizard||i===5;submit.hidden=wizard&&i<5;submit.disabled=submit.hidden;

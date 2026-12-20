@@ -63,3 +63,37 @@ func TestResolveCoordinatorPublicHostNeverWildcard(t *testing.T) {
 		t.Fatalf("resolveCoordinatorPublicHost must never return wildcard/empty, got %q", got)
 	}
 }
+
+func TestWebPanelRootCleanNoLegacyLinktestOrRaahdaro(t *testing.T) {
+	backend := newFakeInteractiveBackend()
+	srv, err := NewServer(Config{
+		DataDir:        t.TempDir(),
+		ListenAddr:     "127.0.0.1:0",
+		Backend:        backend,
+		ControlBackend: backend,
+		TLSMode:        TLSModeOff,
+		EnableControls: true,
+		AuthToken:      "test-html-token",
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	mux := srv.buildMux()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET / expected 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, forbidden := range []string{"lt_serve_title", "lt_spoof_title", "local_speed_title", "raahdaro://"} {
+		if bytes.Contains([]byte(body), []byte(forbidden)) {
+			t.Fatalf("GET / leaked legacy marker %q", forbidden)
+		}
+	}
+	for _, want := range []string{`id="coord-panel"`, `id="managed-box"`, `id="profile-monitor"`} {
+		if !bytes.Contains([]byte(body), []byte(want)) {
+			t.Fatalf("GET / missing required clean UI marker %s", want)
+		}
+	}
+}

@@ -197,3 +197,56 @@ func TestApplyBundleDirectInvertsToWildcardBindOnKharej(t *testing.T) {
 		t.Fatalf("expected direct->reverse wildcard bind on Kharej, got dir=%q ep=%q", saved.Direction, saved.Endpoint)
 	}
 }
+
+func TestHostedBootstrapPersistsAndCompletesExchange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	iranDir := t.TempDir()
+	kharejDir := t.TempDir()
+	defer StopHostedBootstrap(iranDir)
+
+	if _, err := EnsureIdentity(iranDir, "primary"); err != nil {
+		t.Fatalf("EnsureIdentity Iran: %v", err)
+	}
+	on := true
+	prof := tunnels.Profile{
+		Name:      "hosted-rev",
+		Peer:      PendingPeerSentinel,
+		Enabled:   &on,
+		Direction: "reverse",
+		Endpoint:  "0.0.0.0:19443",
+		CarryUDP:  true,
+		Preset:    "balance",
+	}
+	if err := tunnels.EditProfile(filepath.Join(iranDir, "tunnels.yaml"), "empty", "", prof, func(tunnels.Profile) error { return nil }); err != nil {
+		t.Fatalf("save Iran profile: %v", err)
+	}
+
+	port1, err := EnsureHostedBootstrap(iranDir, "127.0.0.1:0", 2*time.Minute)
+	if err != nil || port1 <= 0 {
+		t.Fatalf("EnsureHostedBootstrap: port=%d err=%v", port1, err)
+	}
+	port2, err := EnsureDaemonBootstrap(ctx, iranDir, filepath.Join(iranDir, "absent.sock"))
+	if err != nil || port2 != port1 {
+		t.Fatalf("expected EnsureDaemonBootstrap to reuse port %d, got %d err=%v", port1, port2, err)
+	}
+
+	env, err := BuildEnvelopeFromProfile(iranDir, "127.0.0.1", prof, 3)
+	if err != nil {
+		t.Fatalf("BuildEnvelopeFromProfile: %v", err)
+	}
+	env.BootstrapPort = port2
+	link, err := EncodeBundle(env)
+	if err != nil {
+		t.Fatalf("EncodeBundle: %v", err)
+	}
+	if _, _, err := ApplyBundle(ctx, kharejDir, filepath.Join(kharejDir, "absent.sock"), link, "secondary"); err != nil {
+		t.Fatalf("ApplyBundle against hosted bootstrap: %v", err)
+	}
+	khID, _ := store.LoadIdentity(kharejDir)
+	iranPeers, _ := peer.NewStore(iranDir)
+	if _, ok := iranPeers.GetPeer(khID.NodeID); !ok {
+		t.Fatalf("expected Iran to pin Kharej %s after hosted bootstrap exchange", khID.NodeID)
+	}
+}

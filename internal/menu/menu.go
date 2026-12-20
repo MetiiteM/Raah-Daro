@@ -18,6 +18,7 @@ import (
 	"raah-daro/internal/ops"
 	"raah-daro/internal/panel"
 	"raah-daro/internal/store"
+	"raah-daro/internal/tunnels"
 )
 
 // Options configures the interactive terminal management panel (`rd`).
@@ -220,62 +221,42 @@ func (m *Menu) handleErr(err error) bool {
 	return false
 }
 
-// Run launches the interactive numbered menu loop until the user chooses 0 or input ends.
+// Run launches the crisp 3-entry interactive menu loop on all terminals (no legacy 15-item dashboard).
 func (m *Menu) Run(ctx context.Context) error {
 	th := m.t()
 	flash := ""
-	classic := m.opts.Classic || !m.opts.ClearScreen
-	var dash dashboard
+	m.live = false
 	m.menuCtx = ctx
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
-		var choice string
-		var err error
-		if !classic {
-			choice, err = m.liveChoice(ctx, &dash)
-			if err != nil {
-				return err
-			}
-			if choice == "classic" {
-				classic = true
-			}
+		m.clearScreen()
+		m.renderCompactStatusStrip(ctx)
+
+		m.println("  " + th.title("Main Menu:"))
+		m.println()
+		m.renderMenuItem("1", "Setup Iran", "primary node · tunnels.yaml · generates rd:// link & QR")
+		m.renderMenuItem("2", "Setup Kharej", "paste rd:// link (1-step sync) · zero manual pairing")
+		m.renderMenuItem("3", "Manage", "tunnels · connection test · web panel · proxy · backup · advanced")
+		m.println()
+		m.renderMenuItem("0", "Exit", "")
+		m.println()
+		m.println("  " + th.muted("[1] Setup Iran   [2] Setup Kharej   [3] Manage   [t] Test   [0] Exit"))
+		m.println()
+
+		if flash != "" {
+			m.warn(flash)
+			flash = ""
+			m.println()
 		}
-		m.live = !classic
-		if classic {
-			m.clearScreen()
-			m.renderHeader(ctx)
 
-			m.println("  " + th.title("Main Menu:"))
-			m.println()
-			m.renderMenuItem("1", "Setup Iran", "primary node · tunnels.yaml · generates rd:// link & QR")
-			m.renderMenuItem("2", "Setup Kharej", "paste rd:// link (1-step sync) · zero manual pairing")
-			m.renderMenuItem("3", "Manage", "tunnels · connection test · web panel · proxy · backup · advanced")
-			m.println()
-			m.renderMenuItem("0", "Exit", "")
-			m.println()
-			m.println("  " + th.muted("[1] Setup Iran   [2] Setup Kharej   [3] Manage   [t] Test   [0] Exit"))
-			m.println()
-
-			if flash != "" {
-				m.warn(flash)
-				flash = ""
-				m.println()
+		choice, err := m.promptLine("Select [0-3] (Enter to refresh)", "")
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
 			}
-
-			choice, err = m.promptLine("Select [0-3] (Enter to refresh)", "")
-			if err != nil {
-				if errors.Is(err, io.EOF) {
-					return nil
-				}
-				return err
-			}
-
-		} else {
-			dash.paused = false
-			dash.dashData = dashData{}
-			dash.history = nil
+			return err
 		}
 		var exitEOF bool
 		switch strings.ToLower(choice) {
@@ -314,6 +295,82 @@ func (m *Menu) Run(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+func (m *Menu) renderCompactStatusStrip(ctx context.Context) {
+	th := m.t()
+	cols, rows := detectTermDimensions(m.out)
+	if cols < 80 || rows < 24 {
+		m.printf("  %s %s\n", th.warn("▲ Warning:"), th.muted(fmt.Sprintf("Terminal %dx%d is below 80x24 — please resize window.", cols, rows)))
+	}
+	roleLabel, roleTone := m.renderRoleBadge()
+	m.renderWordmarkHeader(m.opts.Version, roleLabel, roleTone)
+
+	svcState := "OFF"
+	if m.svc != nil && m.svc.Available() {
+		if m.svc.IsActive(m.opts.ServiceName) == "active" {
+			svcState = "ACTIVE"
+		}
+	}
+	qCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	st, stErr := m.client().GetStatus(qCtx)
+	cancel()
+	daemonPill := th.err("OFF")
+	if (stErr == nil && st != nil && st.DaemonRunning) || svcState == "ACTIVE" {
+		daemonPill = th.ok("ACTIVE")
+	}
+
+	tunnelTotal, tunnelUp := 0, 0
+	if f, _, _, err := tunnels.ReadProfiles(m.opts.DataDir + "/tunnels.yaml"); err == nil {
+		tunnelTotal = len(f.Tunnels)
+		for _, p := range f.Tunnels {
+			if p.Enabled == nil || *p.Enabled {
+				tunnelUp++
+			}
+		}
+	}
+	if stErr == nil && st != nil && len(st.Profiles) > 0 {
+		tunnelTotal = len(st.Profiles)
+		tunnelUp = 0
+		for _, ps := range st.Profiles {
+			if ps.State == "UP" || ps.State == "DEGRADED" {
+				tunnelUp++
+			}
+		}
+	}
+
+	panelURL := th.muted("disabled")
+	if pCfg, csErr := panel.OpenConfigStore(m.opts.DataDir); csErr == nil && pCfg.Exists() {
+		snap := pCfg.Snapshot()
+		bind := snap.ListenAddr
+		if bind == "" {
+			bind = panel.DefaultListenAddr
+		}
+		scheme := "https"
+		if snap.TLSMode == panel.TLSModeOff {
+			scheme = "http"
+		}
+		host := orDash(detectPublicHintIP())
+		if _, port, err := net.SplitHostPort(bind); err == nil && port != "" {
+			bp := snap.BasePath
+			if bp == "" {
+				bp = "/"
+			}
+			panelURL = th.brand(fmt.Sprintf("%s://%s:%s%s", scheme, host, port, bp))
+		}
+	}
+
+	ver := m.opts.Version
+	if ver == "" {
+		ver = "v1.2.0"
+	}
+	topBadge := th.muted(ver+" · ") + daemonPill
+	cardRows := []string{
+		m.formatBoxTwoCol("Role", roleLabel, "Daemon", daemonPill),
+		m.formatBoxTwoCol("Tunnels", fmt.Sprintf("%d/%d active", tunnelUp, tunnelTotal), "Panel", panelURL),
+	}
+	m.renderBoxCard("Raah-Daro", topBadge, cardRows, m.opts.DataDir, "")
+	m.println()
 }
 
 func (m *Menu) renderHeader(ctx context.Context) {

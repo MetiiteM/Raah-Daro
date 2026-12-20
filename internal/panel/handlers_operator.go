@@ -91,6 +91,9 @@ func (s *Server) exportTunnelLink(ctx context.Context, r *http.Request) (any, er
 				found = true
 				if s.cfg.DataDir != "" {
 					if env, eErr := setuplink.BuildEnvelopeFromProfile(s.cfg.DataDir, host, p, 3); eErr == nil {
+						if bPort, bErr := setuplink.EnsureHostedBootstrap(s.cfg.DataDir, "0.0.0.0:0", setuplink.DefaultBootstrapTTL); bErr == nil && bPort > 0 {
+							env.BootstrapPort = bPort
+						}
 						link, err = setuplink.EncodeBundle(env)
 					} else {
 						link, err = setuplink.Encode(p)

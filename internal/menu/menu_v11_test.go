@@ -94,3 +94,32 @@ func TestRunSetupKharejManualDirectAndReverse(t *testing.T) {
 		t.Fatalf("expected Kharej reverse topology to save as direct dialer to Iran IP, got:\n%s", string(raw))
 	}
 }
+
+func TestDefaultMenuOptionsShowThreeEntryNotLegacyDashboard(t *testing.T) {
+	var out bytes.Buffer
+	m := New(Options{
+		DataDir:       t.TempDir(),
+		EnvFile:       filepath.Join(t.TempDir(), "daemon.env"),
+		Version:       "v1.2.0",
+		NoColor:       true,
+		ClearScreen:   true,
+		Classic:       false,
+		In:            strings.NewReader("0\n"),
+		Out:           &out,
+		ServiceRunner: &fakeServiceRunner{},
+	})
+	if err := m.Run(context.Background()); err != nil {
+		t.Fatalf("Run with default ClearScreen=true, Classic=false failed: %v", err)
+	}
+	txt := out.String()
+	for _, want := range []string{"Setup Iran", "Setup Kharej", "Manage", "v1.2.0"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("default menu missing %q:\n%s", want, txt)
+		}
+	}
+	for _, legacy := range []string{"Identity & Pairing", "Routing Policy & Carriers"} {
+		if strings.Contains(txt, legacy) {
+			t.Fatalf("default main menu leaked legacy item %q:\n%s", legacy, txt)
+		}
+	}
+}

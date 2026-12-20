@@ -399,6 +399,7 @@
         refreshLinkTestServeStatus().catch(function () {});
       }
     } else if (tab === "tunnels") {
+      if (typeof window.rdAutoLoadTunnels === "function") window.rdAutoLoadTunnels();
       if (typeof refreshLocalProxyStatus === "function") refreshLocalProxyStatus();
     } else if (tab === "manage") {
       loadManageData().catch(function () {});
@@ -406,7 +407,7 @@
   }
 
   function setManageSubtab(subtab) {
-    const valid = ["security", "bot", "backup", "doctor"];
+    const valid = ["security", "bot", "backup", "doctor", "advanced"];
     if (valid.indexOf(subtab) === -1) subtab = "security";
     state.manageSubtab = subtab;
     try { localStorage.setItem(SUBTAB_KEY, subtab); } catch (_) {}
@@ -424,5 +425,7 @@
       loadManageData().catch(function () {});
     } else if (subtab === "bot") {
       loadBotStatus().catch(function () {});
+    } else if (subtab === "advanced") {
+      if (typeof refreshLocalProxyStatus === "function") refreshLocalProxyStatus();
     }
   }

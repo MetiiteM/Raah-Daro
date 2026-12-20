@@ -2,6 +2,27 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v1.2.0 — Clean-Slate Terminal & Web Panel UI/UX Overhaul
+
+### Changed & Removed
+- **Terminal UI (`internal/menu/menu.go`, `tunnels_ui.go`)**:
+  - Retired the legacy 15-item live dashboard default route; the crisp **3-entry menu** (`[1] Setup Iran`, `[2] Setup Kharej`, `[3] Manage`, `[0] Exit`) is now the single default screen on all terminals with a compact 1-box Status Strip (Version, Role, Daemon `ACTIVE/OFF`, active tunnels, Panel URL).
+  - Replaced the raw text `profiles.go` loop inside `[3] Manage -> [1] Tunnels` with a BackPack-grade interactive numbered Tunnels Manager (`[1..N]` per-tunnel screen with `Show rd:// Link & QR`, `Start/Stop/Restart`, `Edit`, `Live Logs`, `Delete`, plus `[a]` Add New & `[i]` Import `rd://`).
+- **Daemon/Panel-Hosted Bootstrap Listener (`internal/setuplink/bootstrap_mgr.go`)**:
+  - Moved the pinned TLS 1.3 bootstrap listener to a shared background manager (`EnsureHostedBootstrap` / `EnsureDaemonBootstrap`) backed by `bootstrap.port` with automatic 15m TTL shutdown when idle or consumed.
+  - CLI `Setup Iran` returns immediately without freezing the terminal or killing the listener; Web Panel `Share rd:// & QR` automatically ensures the background bootstrap listener is active.
+- **Clean-Slate Web Panel (`web/static/index.html`, `web/src/js/05-managed.js`, `02-dom-api.js`)**:
+  - Rebuilt `web/static/index.html` cleanly from **1,260 -> 639 lines**.
+  - **Tunnels tab**: Auto-loads tunnels immediately on open (deleted manual `"Manage nodes"` `#mg-open` gate); removed **`raahdaro://`** completely so **`rd://`** is the sole link format; added QR SVG display inside `Share rd:// & QR`; moved legacy engineering tables (`Port Mappings`, `Routing Policy`, `Local Proxy`, `10-Carrier Grid`, `Active Paths`) cleanly into `Settings -> Advanced & Logs`.
+  - **Connection Test tab**: Deleted all 4 legacy duplicate test boxes (`lt_serve_title`, `lt_title`, `lt_spoof_title`, `local_speed_title`), leaving ONLY the clean dual-sync Iran Coordinator / Kharej Join screen with live SSE Reverse & Direct benchmark tables and `BEST SETTINGS` card.
+  - **Settings tab**: Organized cleanly with horizontal sub-tabs including the new `Advanced & Logs` sub-tab.
+
+### Verified Anti-Regression Checks
+- `raahdaro://` in `web/` -> **0 matches**.
+- `lt_serve_title`, `lt_spoof_title`, `local_speed_title` in `web/static/index.html` -> **0 matches**.
+- Hardcoded production IPs -> **0 matches**.
+- Added `TestDefaultMenuOptionsShowThreeEntryNotLegacyDashboard`, `TestHostedBootstrapPersistsAndCompletesExchange`, and `TestWebPanelRootCleanNoLegacyLinktestOrRaahdaro`.
+
 ## v1.1.1 — Security Scrub, Mutual Ed25519 Bootstrap, Real TLS Coordinator & Panel Polish
 
 ### Security & Critical Fixes

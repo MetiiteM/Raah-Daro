@@ -1115,7 +1115,14 @@ func runDaemon(args []string) {
 		}
 	}
 	setuplink.SetOnBootstrapComplete(func(dir, remoteNodeID, tunnelName string) {
-		if dir != *dataDir {
+		norm := func(p string) string {
+			p = filepath.Clean(strings.TrimSpace(p))
+			if abs, err := filepath.Abs(p); err == nil {
+				return filepath.Clean(abs)
+			}
+			return p
+		}
+		if norm(dir) != norm(*dataDir) {
 			return
 		}
 		if err := peerStore.Reload(); err != nil {
@@ -1463,6 +1470,7 @@ func runDoctor(args []string) {
 	sockPath := fs.String("socket", "", "Custom path to daemon Unix domain socket (optional)")
 	strict := fs.Bool("strict", false, "Return non-zero exit code when warnings are detected")
 	asJSON := fs.Bool("json", false, "Output diagnostic report in JSON format")
+	mask := fs.Bool("mask", false, "Mask IP addresses for safe sharing in support reports")
 
 	_ = fs.Parse(args)
 
@@ -1470,6 +1478,9 @@ func runDoctor(args []string) {
 		DataDir:    *dataDir,
 		SocketPath: *sockPath,
 	})
+	if *mask {
+		rep = doctor.MaskReport(rep)
+	}
 
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)

@@ -103,11 +103,6 @@ func (m *Menu) println(args ...any) {
 
 // promptLine reads a single line (returning "", io.EOF when input closes cleanly).
 func (m *Menu) promptLine(label, defVal string) (string, error) {
-	if m.live && (label == "Choice" || label == "Select [0-3]") && len(m.options) > 0 {
-		if choice, ok := m.optionPicker(); ok {
-			return choice, nil
-		}
-	}
 	th := m.t()
 	if defVal != "" {
 		m.printf("  %s %s %s: ", th.accent("▸"), label, th.muted("["+defVal+"]"))
@@ -271,17 +266,14 @@ func (m *Menu) Run(ctx context.Context) error {
 		case "t":
 			exitEOF = m.runCoordTestMenu(ctx)
 		case "w", "wizard":
-			exitEOF = m.runGuidedFirstRunWizard(ctx)
+			exitEOF = m.runSetupIran(ctx, "", "", 0)
 		case "x", "y":
 			if e := m.operator(ctx, choice); e != nil {
 				m.errMsg(e.Error())
 			}
 			m.pause()
 		case "m":
-			exitEOF = m.profiles(ctx)
-			if !exitEOF && ctx.Err() == nil {
-				m.pause()
-			}
+			exitEOF = m.menuTunnelsManager(ctx)
 		case "?", "h", "help":
 			m.renderHelpGuide()
 			m.pause()

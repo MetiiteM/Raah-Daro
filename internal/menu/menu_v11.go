@@ -651,35 +651,13 @@ func (m *Menu) runCoordTestMenu(ctx context.Context) bool {
 	m.println()
 	m.renderMenuItem("1", "Start Coordinator on Iran", "generates 1 copyable command/code for Kharej")
 	m.renderMenuItem("2", "Join from Kharej", "paste RD-TEST1|... code and watch live dual-synced results")
-	m.renderMenuItem("3", "Legacy Manual Link Test", "single-direction token test / spoof scan")
 	m.renderMenuItem("0", "Back", "")
 	m.println()
-	c, err := m.promptLine("Select [0-3]", "1")
+	c, err := m.promptLine("Select [0-2]", "1")
 	if err != nil {
 		return m.handleErr(err)
 	}
-	renderCoord := func(s linktest.CoordSnapshot) {
-		m.printf("\n  %s Phase=%s · Progress=%d%% · Peer=%v\n", th.title("CONNECTION TEST"), s.Phase, s.Percent, s.PeerConnected)
-		m.println("  " + th.accent("Reverse (Kharej → Iran):"))
-		for _, r := range s.ReverseRows {
-			m.printf("    %-16s %-9s RTT=%6.1fms Loss=%5.1f%% Score=%d\n", r.Protocol, r.Status, r.RTTMs, r.LossPct, r.Score)
-		}
-		m.println("  " + th.accent("Direct (Iran → Kharej):"))
-		for _, r := range s.DirectRows {
-			m.printf("    %-16s %-9s RTT=%6.1fms Loss=%5.1f%% Score=%d\n", r.Protocol, r.Status, r.RTTMs, r.LossPct, r.Score)
-		}
-		if s.Done {
-			m.println("\n  " + th.ok("=== BEST SETTINGS ==="))
-			if s.Best.BestReverse != nil {
-				m.printf("    Best Reverse : %s (RTT %.1fms, Score %d)\n", s.Best.BestReverse.Protocol, s.Best.BestReverse.RTTMs, s.Best.BestReverse.Score)
-			}
-			if s.Best.BestDirect != nil {
-				m.printf("    Best Direct  : %s (RTT %.1fms, Score %d)\n", s.Best.BestDirect.Protocol, s.Best.BestDirect.RTTMs, s.Best.BestDirect.Score)
-			}
-			m.printf("    Preset=%s · PathMTU=%d · TCPMSSClamp=%d · Heartbeat=%ds\n",
-				s.Best.RecommendedPreset, s.Best.PathMTU, s.Best.TCPMSSClamp, s.Best.HeartbeatSec)
-		}
-	}
+	renderer := linktest.NewCoordinatorRenderer(m.out, m.opts.ClearScreen)
 
 	switch strings.TrimSpace(c) {
 	case "1":
@@ -707,9 +685,7 @@ func (m *Menu) runCoordTestMenu(ctx context.Context) bool {
 		var final linktest.CoordSnapshot
 		for s := range ch {
 			final = s
-			if s.Done || s.Percent%25 == 0 || s.Phase != "waiting_peer" {
-				renderCoord(s)
-			}
+			renderer.Render(s)
 			if s.Done {
 				break
 			}
@@ -726,20 +702,14 @@ func (m *Menu) runCoordTestMenu(ctx context.Context) bool {
 			return m.handleErr(err)
 		}
 		final, err := linktest.JoinCoordinator(ctx, code, "0.0.0.0", func(s linktest.CoordSnapshot) {
-			if s.Done || s.Percent%25 == 0 {
-				renderCoord(s)
-			}
+			renderer.Render(s)
 		})
 		if err != nil {
 			m.errMsg(err.Error())
 		} else {
-			renderCoord(final)
+			renderer.Render(final)
 		}
 		m.pause()
-	case "3":
-		if err := m.handleLinkTestMenu(ctx); err != nil {
-			m.errMsg(err.Error())
-		}
 	}
 	return false
 }

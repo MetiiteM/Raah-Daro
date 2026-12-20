@@ -2,6 +2,31 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v2.0.0-alpha.1 — Phase 1: Legacy Purge, Unified Engine, In-Place Dual-Sync Test & Clean v2 API
+
+### Removed (Legacy Debt Purge)
+- Deleted legacy CLI menu clutter: `internal/menu/dashboard*.go`, `menu_wizard.go`, `menu_linktest*.go`, `profiles*.go`.
+- Deleted legacy interactive references to `RD1-...`, `RD-SETUP1|...`, and `raahdaro://` from `internal/menu/menu_identity.go` and `menu_v11.go`.
+- Deleted obsolete Panel handlers & tests: `internal/panel/handlers_v3*.go`, `handlers_linktest*.go`, `handlers_pairing.go`, `pairing_test.go`, and all dead routes from `internal/panel/server.go`.
+- Deleted all 11 bloated legacy JS files in `web/src/js/*` (221 KB) and replaced `web/static/index.html` / `style.css` / `app.js` with a clean minimal Phase 1 obsidian/amber-emerald placeholder (`585 B` JS bundle).
+
+### Added & Hardened
+- **Standalone `rd migrate` (`cmd/raah-daro/cmd_operator.go`, `main.go`)**: Non-destructive CLI helper converting legacy `daemon.env` to `tunnels.yaml`.
+- **Atomic `tunnels.yaml` & Rollback (`internal/tunnels/atomic.go`)**: Full schema/port validation, `.bak` backup, temp+`fsync`+rename commit (`SaveAtomic`), `RestoreBackup`, `DeleteProfile`, and `DiffProfile` for `dry_run=true`.
+- **Real Live Handshake Verification (`internal/tunnels/verify.go`)**: `VerifyTunnelHandshake` distinguishes `CONNECTED` (mTLS 1.3 verified + RTT) from `PORT_IN_USE`, `FIREWALL_OR_TIMEOUT`, `PEER_UNTRUSTED`, and `DAEMON_OFFLINE`.
+- **Normalized `SetOnBootstrapComplete` Path Matching (`cmd/raah-daro/cmd_daemon.go`)**: Compares `filepath.Clean` + `filepath.Abs` so daemon hot-reload always triggers regardless of relative path formatting.
+- **In-Place Dual-Sync ANSI Renderer (`internal/linktest/coordinator_render.go`)**: Mutex-protected `CoordinatorRenderer` + `RenderCoordinatorFrame` throttled to 200ms (immediate flush on `Done`), using `\033[H\033[J` on TTY and single-line transitions on non-TTY. Wired into `rd test` and CLI Connection Test menu.
+- **Clean v2 REST + SSE API Contract (`internal/panel/handlers_v2.go`)**:
+  - `GET/POST /api/v1/tunnels`, `GET/PUT/DELETE /api/v1/tunnels/{name}` (with `?dry_run=true` diff preview)
+  - `GET /api/v1/tunnels/{name}/link` (auto-resolved host + daemon-hosted bootstrap port + SVG QR)
+  - `POST /api/v1/tunnels/import` (applies v2 `rd://` bundle + returns live handshake verification)
+  - `POST /api/v1/test/start`, `POST /api/v1/test/join`, `POST /api/v1/test/stop`, `GET /api/v1/test/stream` (SSE)
+  - `GET /api/v1/doctor` (`?mask=true` IP-masked support report) & `GET/PUT /api/v1/settings`
+- **`rd doctor --mask` & `tunnels.yaml` Check (`internal/doctor/mask.go`, `doctor.go`, `cmd/raah-daro/cmd_daemon.go`)**: Validates `tunnels.yaml` and masks IPv4/IPv6 addresses safely while preserving loopback.
+
+### Verified
+- Added `TestSaveAtomicAndRollback`, `TestVerifyTunnelHandshakeRootCauses`, `TestRenderCoordinatorFrameTTYAndNonTTY`, `TestCoordinatorRendererThrottleAndFlushOnDone`, `TestMaskIPsAndReport`, `TestCheckTunnelsYAML`, and `TestV2APIContractAndLegacyRemoved`.
+
 ## v1.2.1 — Surgical Hotfix (Daemon-Hosted Bootstrap, Panel Host Auto-Resolve & Role-Aware Add)
 
 ### Fixed

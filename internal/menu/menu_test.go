@@ -770,14 +770,12 @@ func TestGuidedFirstRunWizardWalkthrough(t *testing.T) {
 
 	outStr := out.String()
 	for _, want := range []string{
-		"Guided First-Run Setup Wizard",
-		"Is this a new node or an existing node?",
+		"Setup Iran (Primary Node)",
 		"[Step 1/4]",
 		"[Step 2/4]",
 		"[Step 3/4]",
 		"[Step 4/4]",
-		"Guided setup finished!",
-		"[Existing Node]",
+		"rd://",
 	} {
 		if !strings.Contains(outStr, want) {
 			t.Fatalf("expected wizard output to contain %q, got:\n%s", want, outStr)

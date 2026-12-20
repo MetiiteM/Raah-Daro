@@ -12,7 +12,6 @@ import (
 	"raah-daro/internal/identity"
 	"raah-daro/internal/pairing"
 	"raah-daro/internal/peer"
-	"raah-daro/internal/policy"
 	"raah-daro/internal/store"
 )
 
@@ -38,13 +37,11 @@ func (m *Menu) menuIdentityAndPairing(ctx context.Context) bool {
 			m.formatBoxTwoCol("Node ID", nodeSummary, "Peers", fmt.Sprintf("%d paired", peersCnt)),
 		})
 		m.renderMenuItem("1", "Initialize Node Identity", "primary (Iran) / secondary (Kharej)")
-		m.renderMenuItem("2", "Generate Pairing Code", "start listener & issue RD1-...")
-		m.renderMenuItem("3", "Join Peer with Code", "enter RD1-... code from peer")
+		m.renderMenuItem("2", "Generate Pairing Code", "manual one-time Ed25519 listener")
+		m.renderMenuItem("3", "Join Peer with Code", "manual peer trust exchange")
 		m.renderMenuItem("4", "Inspect Pairing Code", "decode address & expiry offline")
 		m.renderMenuItem("5", "List Paired Peers", "view trusted Ed25519 peers")
 		m.renderMenuItem("6", "Revoke Paired Peer", "disconnect & remove peer trust")
-		m.renderMenuItem("7", "Generate Setup Link", "export one-line RD-SETUP1|... bundle")
-		m.renderMenuItem("8", "Paste & Apply Setup Link", "import RD-SETUP1|... from peer")
 		m.println()
 		m.renderMenuItem("0", "Back to Main Menu", "")
 		m.println()
@@ -89,18 +86,8 @@ func (m *Menu) menuIdentityAndPairing(ctx context.Context) bool {
 				return true
 			}
 			m.pause()
-		case "7":
-			if m.actionGenerateSetupLink(ctx) {
-				return true
-			}
-			m.pause()
-		case "8":
-			if m.actionApplySetupLink() {
-				return true
-			}
-			m.pause()
 		default:
-			flash = fmt.Sprintf("Invalid option %q. Choose 0-8.", ch)
+			flash = fmt.Sprintf("Invalid option %q. Choose 0-6.", ch)
 		}
 	}
 }
@@ -390,108 +377,5 @@ func (m *Menu) actionRemovePeer(ctx context.Context) bool {
 	}
 	syncDataDirOwner(m.opts.DataDir)
 	m.ok("Peer " + target + " removed (offline store).")
-	return false
-}
-
-func (m *Menu) actionGenerateSetupLink(ctx context.Context) bool {
-	m.renderActionBanner("Generate One-Line Setup Link", "RD-SETUP1|... bundle")
-	defEp := "0.0.0.0:19443"
-	if ip := detectPublicHintIP(); ip != "" {
-		defEp = ip + ":19443"
-	}
-	epRaw, err := m.promptLine("Endpoints (comma-separated)", defEp)
-	if err != nil {
-		return true
-	}
-	defCDN := ""
-	if pStore, pErr := policy.NewStore(m.opts.DataDir, ""); pErr == nil {
-		defCDN = strings.Join(pStore.Current().Fallback.BackupEndpoints, ",")
-	}
-	cdnRaw, err := m.promptLine("Backup CDN wss-tls endpoints (optional)", defCDN)
-	if err != nil {
-		return true
-	}
-	sni, err := m.promptLine("SNI camouflage (optional)", "")
-	if err != nil {
-		return true
-	}
-	pairCode, err := m.promptLine("Optional active RD1-... pairing code", "")
-	if err != nil {
-		return true
-	}
-
-	var eps, cdns []string
-	for _, s := range strings.Split(epRaw, ",") {
-		if t := strings.TrimSpace(s); t != "" {
-			eps = append(eps, t)
-		}
-	}
-	for _, s := range strings.Split(cdnRaw, ",") {
-		if t := strings.TrimSpace(s); t != "" {
-			cdns = append(cdns, t)
-		}
-	}
-	link, encErr := pairing.EncodeSetupLink(pairing.SetupBundle{
-		PairCode:  strings.TrimSpace(pairCode),
-		Endpoints: eps,
-		BackupCDN: cdns,
-		SNI:       strings.TrimSpace(sni),
-	})
-	if encErr != nil {
-		m.errMsg(encErr.Error())
-		return false
-	}
-	m.println()
-	m.ok("Copy Setup Link:")
-	m.println("  " + link)
-	return false
-}
-
-func (m *Menu) actionApplySetupLink() bool {
-	m.renderActionBanner("Paste & Apply Setup Link", "RD-SETUP1|... importer")
-	raw, err := m.promptLine("Paste RD-SETUP1|... link", "")
-	if err != nil {
-		return true
-	}
-	b, decErr := pairing.DecodeSetupLink(raw)
-	if decErr != nil {
-		m.errMsg(decErr.Error())
-		return false
-	}
-	m.println()
-	m.printf("  Endpoints:  %s\n", orDash(strings.Join(b.Endpoints, ", ")))
-	m.printf("  Backup CDN: %s\n", orDash(strings.Join(b.BackupCDN, ", ")))
-	m.printf("  SNI:        %s\n", orDash(b.SNI))
-	m.printf("  Pair Code:  %v\n", b.PairCode != "")
-
-	if len(b.BackupCDN) > 0 {
-		if pStore, pErr := policy.NewStore(m.opts.DataDir, ""); pErr == nil {
-			fb := pStore.Current().Fallback
-			fb.Enabled = true
-			fb.BackupEndpoints = b.BackupCDN
-			if _, sErr := pStore.SetFallback(fb, "tui-setup-link"); sErr == nil {
-				syncDataDirOwner(m.opts.DataDir)
-				m.ok("Saved CDN backup endpoints to policy.")
-			}
-		}
-	}
-	if b.PairCode != "" && store.Exists(m.opts.DataDir) {
-		ok, cerr := m.promptConfirm("Join paired peer using included pairing code?", true)
-		if cerr != nil {
-			return true
-		}
-		if ok {
-			if id, idErr := store.LoadIdentity(m.opts.DataDir); idErr == nil {
-				if ps, psErr := peer.NewStore(m.opts.DataDir); psErr == nil {
-					if p, jErr := pairing.JoinPairing(id, b.PairCode, ps, 15*time.Second); jErr != nil {
-						m.warn("Pairing skipped/failed: " + jErr.Error())
-					} else if p != nil {
-						syncDataDirOwner(m.opts.DataDir)
-						m.ok("Paired with " + p.NodeID)
-					}
-				}
-			}
-		}
-	}
 	return false
 }

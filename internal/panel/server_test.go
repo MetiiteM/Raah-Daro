@@ -205,8 +205,8 @@ func TestPanelReadOnlyAndAuthEnforcement(t *testing.T) {
 		if resp.Header.Get("X-Frame-Options") != "DENY" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 			t.Fatalf("missing security headers on %s: %+v", asset, resp.Header)
 		}
-		if asset == "/" && !strings.Contains(string(bodyBytes), `dir="rtl"`) {
-			t.Fatalf("expected Persian RTL index.html")
+		if asset == "/" && !strings.Contains(string(bodyBytes), `id="rd-status"`) {
+			t.Fatalf("expected Raah-Daro v2.0 Phase 1 index.html")
 		}
 	}
 
@@ -669,10 +669,10 @@ func TestPanelInteractiveControlsAndCSRFEnforcement(t *testing.T) {
 		asset  string
 		needle string
 	}{
-		{"/", `id="policy-controls"`},
-		{"/", `id="peers-body"`},
-		{"/app.js", `/api/v1/capabilities`},
-		{"/app.js", `/api/v1/peers/remove`},
+		{"/", `id="rd-status"`},
+		{"/", `/api/v1/tunnels`},
+		{"/app.js", `api/v1/status`},
+		{"/style.css", `--emerald`},
 	} {
 		resp, err := cli.Get(baseURL + check.asset)
 		if err != nil {
@@ -848,9 +848,9 @@ func TestPanelGzipCompressionAndStaticETagCaching(t *testing.T) {
 		wantCache string
 		wantSub   string
 	}{
-		{"/", "no-cache", `dir="rtl"`},
+		{"/", "no-cache", `id="rd-status"`},
 		{"/style.css", "public, max-age=300", ":root"},
-		{"/app.js", "public, max-age=300", "/api/v1/"},
+		{"/app.js", "public, max-age=300", "api/v1/"},
 	} {
 		req, _ := http.NewRequest(http.MethodGet, baseURL+tc.path, nil)
 		req.Header.Set("Accept-Encoding", "gzip, deflate")

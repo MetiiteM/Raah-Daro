@@ -511,9 +511,8 @@ func (s *Server) buildMux() *http.ServeMux {
 		}
 		return s.cfg.Backend.GetLogs(ctx, tail)
 	}))
-	mux.HandleFunc("/api/v1/doctor", s.handleReadOnlyAPI(func(ctx context.Context, _ *http.Request) (any, error) {
-		return s.cfg.Backend.GetDoctor(ctx)
-	}))
+	mux.HandleFunc("/api/v1/doctor", s.handleReadOnlyAPI(s.handleDoctorV2))
+	mux.HandleFunc("/api/v1/settings", s.handleSettingsV2)
 	mux.HandleFunc("/api/v1/integrate/discover", s.handleIntegrateDiscover)
 	mux.HandleFunc("/api/v1/system/integrations", s.handleReadOnlyAPI(func(_ context.Context, r *http.Request) (any, error) {
 		return s.buildSystemIntegrationsView(r), nil
@@ -582,27 +581,9 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/panel/passkeys/register/finish", s.handlePasskeyRegisterFinish)
 	mux.HandleFunc("/api/v1/panel/passkeys/remove", s.handlePasskeyRemove)
 
-	// Node Pairing Center & One-Line Setup Link endpoints
-	mux.HandleFunc("/api/v1/pair/info", s.handlePairInfo)
-	mux.HandleFunc("/api/v1/pair/status", s.handlePairStatus)
-	mux.HandleFunc("/api/v1/pair/decode", s.handlePairDecode)
-	mux.HandleFunc("/api/v1/pair/listen", s.handlePairListen)
-	mux.HandleFunc("/api/v1/pair/cancel", s.handlePairCancel)
-	mux.HandleFunc("/api/v1/pair/join", s.handlePairJoin)
-	mux.HandleFunc("/api/v1/setup-link", s.handleReadOnlyAPI(s.handleSetupLinkGet))
-	mux.HandleFunc("/api/v1/setup-link/generate", s.handleControlAPI(s.handleControlSetupLinkGenerate))
-	mux.HandleFunc("/api/v1/setup-link/apply", s.handleControlAPI(s.handleControlSetupLinkApply))
-
-	// Quota, Scheduled Restart & CDN Fallback controls
-	mux.HandleFunc("/api/v1/quota", s.handleReadOnlyAPI(s.handleQuotaStatus))
-	mux.HandleFunc("/api/v1/quota/update", s.handleControlAPI(s.handleControlQuotaUpdate))
-	mux.HandleFunc("/api/v1/quota/reset", s.handleControlAPI(s.handleControlQuotaReset))
-	mux.HandleFunc("/api/v1/policy/fallback", s.handleControlAPI(s.handleControlFallbackUpdate))
-
-	// Speed & Bandwidth test endpoints
-	mux.HandleFunc("/api/v1/speedtest/ping", s.handleSpeedtestPing)
-	mux.HandleFunc("/api/v1/speedtest/download", s.handleSpeedtestDownload)
-	mux.HandleFunc("/api/v1/speedtest/upload", s.handleSpeedtestUpload)
+	// Clean v2 API routes: tunnels CRUD, setup links, dual-sync connection test & SSE stream
+	mux.HandleFunc("/api/v1/tunnels", s.handleTunnelsCollection)
+	mux.HandleFunc("/api/v1/tunnels/import", s.handleControlAPI(s.importTunnelLinkV2))
 	mux.HandleFunc("/api/v1/tunnels/quota", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			s.handleReadOnlyAPI(s.profileQuotas)(w, r)
@@ -610,10 +591,21 @@ func (s *Server) buildMux() *http.ServeMux {
 		}
 		s.handleControlAPI(s.setProfileQuota)(w, r)
 	})
-	mux.HandleFunc("/api/v1/proxy/status", s.handleReadOnlyAPI(s.proxyStatus))
-	mux.HandleFunc("/api/v1/proxy", s.handleControlAPI(s.proxyAction))
 	mux.HandleFunc("/api/v1/tunnels/link", s.handleReadOnlyAPI(s.exportTunnelLink))
 	mux.HandleFunc("/api/v1/tunnels/link/apply", s.handleControlAPI(s.applyTunnelLink))
+	mux.HandleFunc("/api/v1/tunnels/", s.handleTunnelsSubroute)
+
+	mux.HandleFunc("/api/v1/test/start", s.handleControlAPI(s.coordinatorStart))
+	mux.HandleFunc("/api/v1/test/join", s.handleControlAPI(s.coordinatorJoin))
+	mux.HandleFunc("/api/v1/test/stop", s.handleControlAPI(s.coordinatorStop))
+	mux.HandleFunc("/api/v1/test/stream", s.handleCoordinatorStream)
+
+	// Speed & Bandwidth test endpoints
+	mux.HandleFunc("/api/v1/speedtest/ping", s.handleSpeedtestPing)
+	mux.HandleFunc("/api/v1/speedtest/download", s.handleSpeedtestDownload)
+	mux.HandleFunc("/api/v1/speedtest/upload", s.handleSpeedtestUpload)
+	mux.HandleFunc("/api/v1/proxy/status", s.handleReadOnlyAPI(s.proxyStatus))
+	mux.HandleFunc("/api/v1/proxy", s.handleControlAPI(s.proxyAction))
 	mux.HandleFunc("/api/v1/diagnostics/offline", s.handleReadOnlyAPI(s.offlineDiagnostic))
 	mux.HandleFunc("/api/v1/linktest/coordinator/status", s.handleReadOnlyAPI(s.coordinatorStatus))
 	mux.HandleFunc("/api/v1/linktest/coordinator/start", s.handleControlAPI(s.coordinatorStart))
@@ -621,20 +613,6 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/linktest/coordinator/join", s.handleControlAPI(s.coordinatorJoin))
 	mux.HandleFunc("/api/v1/linktest/coordinator/stream", s.handleCoordinatorStream)
 	mux.HandleFunc("/api/v1/managed", s.handleControlAPI(s.handleManaged))
-	mux.HandleFunc("/api/v1/linktest", s.handleControlAPI(s.handleControlLinktest))
-	mux.HandleFunc("/api/v1/linktest/start", s.handleControlAPI(s.handleControlLinktestStart))
-	mux.HandleFunc("/api/v1/linktest/job", s.handleReadOnlyAPI(s.handleLinktestJobStatus))
-	mux.HandleFunc("/api/v1/linktest/cancel", s.handleControlAPI(s.handleControlLinktestCancel))
-	mux.HandleFunc("/api/v1/linktest/serve/status", s.handleReadOnlyAPI(s.handleLinktestServeStatus))
-	mux.HandleFunc("/api/v1/linktest/serve/start", s.handleControlAPI(s.handleControlLinktestServeStart))
-	mux.HandleFunc("/api/v1/linktest/serve/stop", s.handleControlAPI(s.handleControlLinktestServeStop))
-	mux.HandleFunc("/api/v1/linktest/spoof-scan", s.handleControlAPI(s.handleControlLinktestSpoofScan))
-	mux.HandleFunc("/api/v1/linktest/spoof-preview", s.handleControlAPI(s.handleControlLinktestSpoofPreview))
-
-	// Host Ops, Kernel BBR/MTU Tuner & External Reachability Probe
-	mux.HandleFunc("/api/v1/ops/telemetry", s.handleReadOnlyAPI(s.handleOpsTelemetry))
-	mux.HandleFunc("/api/v1/ops/tune", s.handleControlAPI(s.handleControlOpsTune))
-	mux.HandleFunc("/api/v1/ops/clock-sync", s.handleControlAPI(s.handleControlOpsClockSync))
 
 	// Telegram Bot endpoints
 	mux.HandleFunc("/api/v1/panel/bot", s.handlePanelBot)
@@ -1019,8 +997,8 @@ func (s *Server) wrapRootHandler() http.Handler {
 				return
 			}
 		} else {
-			if reqToServe.Method != http.MethodGet && reqToServe.Method != http.MethodHead && reqToServe.Method != http.MethodPost {
-				h.Set("Allow", "GET, HEAD, POST")
+			if reqToServe.Method != http.MethodGet && reqToServe.Method != http.MethodHead && reqToServe.Method != http.MethodPost && reqToServe.Method != http.MethodPut && reqToServe.Method != http.MethodDelete {
+				h.Set("Allow", "GET, HEAD, POST, PUT, DELETE")
 				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
 			}
@@ -1796,7 +1774,18 @@ func (s *Server) EffectiveTLSMode() TLSMode {
 
 // Shutdown gracefully stops the web panel HTTP/HTTPS server without touching the tunnel daemon.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.stopLinkTestServer()
+	s.coord.mu.Lock()
+	coord := s.coord.coord
+	s.coord.coord = nil
+	jCancel := s.coord.joinCancel
+	s.coord.joinCancel = nil
+	s.coord.mu.Unlock()
+	if jCancel != nil {
+		jCancel()
+	}
+	if coord != nil {
+		coord.Stop()
+	}
 
 	s.pairMu.Lock()
 	if s.activePairSrv != nil {

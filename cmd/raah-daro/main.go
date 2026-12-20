@@ -109,6 +109,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, e)
 			os.Exit(1)
 		}
+	case "migrate":
+		if e := runMigrate(os.Args[2:]); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
 	case "test":
 		if e := runCoordTest(os.Args[2:]); e != nil {
 			fmt.Fprintln(os.Stderr, e)
@@ -156,6 +161,7 @@ func printUsage() {
 	fmt.Println("  update     Manage Ed25519 release signing, verification, atomic update, rollback & offline bundles")
 	fmt.Println("  speedtest  Measure tunnel path latency, jitter, loss, and bandwidth")
 	fmt.Println("  addtunnel  Import a unified rd:// setup link (auto-trusts Ed25519 peer & writes tunnels.yaml)")
+	fmt.Println("  migrate    Non-destructively migrate legacy daemon.env to tunnels.yaml")
 	fmt.Println("  test       Iran-hosted connection test coordinator (host | join <code>)")
 	fmt.Println("  link       Export or apply a tunnel setup link")
 	fmt.Println("  proxy      Enable, disable or inspect the local proxy")

@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"raah-daro/internal/api"
+	"raah-daro/internal/managed"
 )
 
 const bootstrapPortFile = "bootstrap.port"
@@ -101,9 +104,18 @@ func StopHostedBootstrap(dataDir string) {
 	}
 }
 
-// EnsureDaemonBootstrap reuses an already-running bootstrap listener recorded in bootstrap.port
-// or starts a new persistent background TLS 1.3 bootstrap listener for DefaultBootstrapTTL.
-func EnsureDaemonBootstrap(_ context.Context, dataDir, _ string) (int, error) {
+// EnsureDaemonBootstrap asks the long-lived raah-daro daemon over socketPath to host the
+// persistent TLS 1.3 bootstrap listener (so it survives after `sudo rd` exits). It falls back
+// to an already-live bootstrap.port or in-process EnsureHostedBootstrap only when no daemon is reachable.
+func EnsureDaemonBootstrap(ctx context.Context, dataDir, socketPath string) (int, error) {
+	if strings.TrimSpace(socketPath) != "" {
+		if _, err := os.Stat(socketPath); err == nil {
+			res, rerr := api.NewClient(socketPath).Manage(ctx, managed.Request{Action: "ensure_bootstrap"})
+			if rerr == nil && res.BootstrapPort > 0 && res.BootstrapPort <= 65535 {
+				return res.BootstrapPort, nil
+			}
+		}
+	}
 	if raw, err := os.ReadFile(filepath.Join(dataDir, bootstrapPortFile)); err == nil {
 		if port, perr := strconv.Atoi(strings.TrimSpace(string(raw))); perr == nil && port > 0 && port <= 65535 {
 			c, derr := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 250*time.Millisecond)

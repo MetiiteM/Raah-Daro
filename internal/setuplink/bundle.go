@@ -224,6 +224,9 @@ func ExportBundle(ctx context.Context, dir, socket, name, host string) (string, 
 			if err != nil {
 				return "", err
 			}
+			if bPort, bErr := EnsureDaemonBootstrap(ctx, dir, socket); bErr == nil && bPort > 0 {
+				env.BootstrapPort = bPort
+			}
 			return EncodeBundle(env)
 		}
 	}

@@ -63,7 +63,7 @@ func (s *Server) proxyAction(ctx context.Context, w http.ResponseWriter, r *http
 
 func (s *Server) exportTunnelLink(ctx context.Context, r *http.Request) (any, error) {
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
-	host := strings.TrimSpace(r.URL.Query().Get("host"))
+	host := resolveCoordinatorPublicHost(strings.TrimSpace(r.URL.Query().Get("host")), r.Host, "")
 	if name == "" {
 		return nil, errors.New("name query parameter is required")
 	}

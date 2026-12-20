@@ -2,6 +2,21 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v1.2.1 — Surgical Hotfix (Daemon-Hosted Bootstrap, Panel Host Auto-Resolve & Role-Aware Add)
+
+### Fixed
+- **Daemon-Hosted Bootstrap TLS 1.3 Listener (`internal/managed/service.go`, `internal/setuplink/bootstrap.go`, `bootstrap_mgr.go`, `bundle.go`, `cmd/raah-daro/cmd_daemon.go`)**:
+  - Added `Action: "ensure_bootstrap"` RPC (`BootstrapPort` in `managed.Response`, `EnsureBootstrapFunc` on `managed.Service`) handled inside the persistent `raah-daro` daemon process so the bootstrap listener survives after `sudo rd` exits.
+  - Updated `setuplink.EnsureDaemonBootstrap` to invoke the daemon over `socketPath` first (falling back to local `bootstrap.port` / `EnsureHostedBootstrap` only when no daemon socket is reachable).
+  - Added `SetOnBootstrapComplete` callback in `bootstrap.go` wired in `cmd_daemon.go` to hot-reload `peerStore.Reload()` immediately when reciprocal Ed25519 trust completes.
+- **Web Panel `Share rd://` Public Host Auto-Resolution (`internal/panel/handlers_operator.go`)**:
+  - `exportTunnelLink` now auto-resolves the public host via `resolveCoordinatorPublicHost` when the `host` query param is omitted (never emitting empty or `0.0.0.0`), and `ExportBundle` automatically attaches a live `BootstrapPort`.
+- **Role-Aware `[a] Add New Tunnel` (`internal/menu/tunnels_ui.go`)**:
+  - `[a]` inside `[3] Manage -> [1] Tunnels` now checks node identity role (`secondary` -> `runSetupKharej`, `primary` -> `runSetupIran`, uninitialized -> prompt Iran vs Kharej).
+
+### Verified
+- Added `TestEnsureBootstrapAction`, `TestExportTunnelLinkAutoResolvesHostAndBootstrapPort`, and `TestTunnelsManagerAddIsRoleAware`.
+
 ## v1.2.0 — Clean-Slate Terminal & Web Panel UI/UX Overhaul
 
 ### Changed & Removed

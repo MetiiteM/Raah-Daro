@@ -59,7 +59,18 @@ type bootstrapResponse struct {
 	TunnelName  string `json:"tunnel_name,omitempty"`
 }
 
-var bootstrapMu sync.Mutex
+var (
+	bootstrapMu         sync.Mutex
+	onBootstrapComplete func(dataDir, remoteNodeID, tunnelName string)
+)
+
+// SetOnBootstrapComplete registers a daemon hook invoked immediately after a mutual
+// Ed25519 bootstrap exchange pins a new peer and updates tunnels.yaml, enabling hot-reload.
+func SetOnBootstrapComplete(fn func(dataDir, remoteNodeID, tunnelName string)) {
+	bootstrapMu.Lock()
+	onBootstrapComplete = fn
+	bootstrapMu.Unlock()
+}
 
 func hashBootstrapToken(token string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
@@ -216,6 +227,10 @@ func ConsumeBootstrapToken(dataDir, token, remoteNodeID, remoteFingerprint, remo
 				break
 			}
 		}
+	}
+	cb := onBootstrapComplete
+	if cb != nil {
+		go cb(dataDir, remoteNodeID, rec.TunnelName)
 	}
 	return rec.TunnelName, nil
 }

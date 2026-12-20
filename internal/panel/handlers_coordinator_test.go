@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
+
+	"raah-daro/internal/setuplink"
+	"raah-daro/internal/tunnels"
 )
 
 func TestCoordinatorPanelEndpoints(t *testing.T) {
@@ -95,5 +99,68 @@ func TestWebPanelRootCleanNoLegacyLinktestOrRaahdaro(t *testing.T) {
 		if !bytes.Contains([]byte(body), []byte(want)) {
 			t.Fatalf("GET / missing required clean UI marker %s", want)
 		}
+	}
+}
+
+func TestExportTunnelLinkAutoResolvesHostAndBootstrapPort(t *testing.T) {
+	dir := t.TempDir()
+	defer setuplink.StopHostedBootstrap(dir)
+	if _, err := setuplink.EnsureIdentity(dir, "primary"); err != nil {
+		t.Fatalf("EnsureIdentity: %v", err)
+	}
+	on := true
+	prof := tunnels.Profile{
+		Name:      "demo-rev",
+		Peer:      setuplink.PendingPeerSentinel,
+		Enabled:   &on,
+		Direction: "reverse",
+		Endpoint:  "0.0.0.0:19443",
+		CarryUDP:  true,
+		Preset:    "balance",
+	}
+	if err := tunnels.EditProfile(filepath.Join(dir, "tunnels.yaml"), "empty", "", prof, func(tunnels.Profile) error { return nil }); err != nil {
+		t.Fatalf("save tunnels.yaml: %v", err)
+	}
+
+	backend := newFakeInteractiveBackend()
+	srv, err := NewServer(Config{
+		DataDir:        dir,
+		ListenAddr:     "127.0.0.1:0",
+		Backend:        backend,
+		ControlBackend: backend,
+		TLSMode:        TLSModeOff,
+		EnableControls: true,
+		AuthToken:      "test-link-token",
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	mux := srv.buildMux()
+
+	// Seed matching profile inside exportTunnelLink path via direct offline fallback (no Manage backend).
+	// Use a dedicated wrapper? Actually fakeInteractiveBackend doesn't implement Manage, so exportTunnelLink hits ExportBundle!
+	req := httptest.NewRequest(http.MethodGet, "http://203.0.113.10:55495/api/v1/tunnels/link?name=demo-rev", nil)
+	req.Host = "203.0.113.10:55495"
+	req.Header.Set("Authorization", "Bearer test-link-token")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/tunnels/link expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var envResp struct {
+		Link string `json:"link"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &envResp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	decoded, err := setuplink.DecodeBundle(envResp.Link)
+	if err != nil {
+		t.Fatalf("DecodeBundle(%q): %v (body=%s)", envResp.Link, err, w.Body.String())
+	}
+	if decoded.Host != "203.0.113.10" {
+		t.Fatalf("expected auto-resolved host 203.0.113.10, got %q", decoded.Host)
+	}
+	if decoded.BootstrapPort <= 0 {
+		t.Fatalf("expected non-zero BootstrapPort, got %d", decoded.BootstrapPort)
 	}
 }

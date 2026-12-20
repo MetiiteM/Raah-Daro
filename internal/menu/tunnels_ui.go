@@ -14,6 +14,7 @@ import (
 	"raah-daro/internal/managed"
 	"raah-daro/internal/panel"
 	"raah-daro/internal/setuplink"
+	"raah-daro/internal/store"
 	"raah-daro/internal/transport"
 	"raah-daro/internal/tunnels"
 )
@@ -95,8 +96,34 @@ func (m *Menu) menuTunnelsManager(ctx context.Context) bool {
 		case "0", "b", "q", "":
 			return false
 		case "a":
-			if m.runSetupIran(ctx, "", "", 0) {
-				return true
+			role := ""
+			if id, iErr := store.LoadIdentity(m.opts.DataDir); iErr == nil && id != nil {
+				role = strings.ToLower(strings.TrimSpace(id.Role))
+			}
+			switch role {
+			case "secondary":
+				if m.runSetupKharej(ctx) {
+					return true
+				}
+			case "primary":
+				if m.runSetupIran(ctx, "", "", 0) {
+					return true
+				}
+			default:
+				which, wErr := m.promptChoice("This node is not initialized yet — which server is this?", []MenuChoice{
+					{Key: "iran", Label: "Iran (primary node)", IsDefault: true},
+					{Key: "kharej", Label: "Kharej (secondary node)"},
+				}, "iran")
+				if wErr != nil {
+					return m.handleErr(wErr)
+				}
+				if which == "kharej" {
+					if m.runSetupKharej(ctx) {
+						return true
+					}
+				} else if m.runSetupIran(ctx, "", "", 0) {
+					return true
+				}
 			}
 		case "i":
 			link, lErr := m.promptLine("Paste rd:// setup link", "")

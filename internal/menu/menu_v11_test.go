@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"raah-daro/internal/setuplink"
 )
 
 func TestMigrateLegacyDaemonEnv(t *testing.T) {
@@ -121,5 +123,31 @@ func TestDefaultMenuOptionsShowThreeEntryNotLegacyDashboard(t *testing.T) {
 		if strings.Contains(txt, legacy) {
 			t.Fatalf("default main menu leaked legacy item %q:\n%s", legacy, txt)
 		}
+	}
+}
+
+func TestTunnelsManagerAddIsRoleAware(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := setuplink.EnsureIdentity(dir, "secondary"); err != nil {
+		t.Fatalf("EnsureIdentity secondary: %v", err)
+	}
+	// [3] Manage -> [1] Tunnels -> [a] Add New Tunnel -> expect Setup Kharej -> [0] cancel / EOF
+	script := strings.Join([]string{"3", "1", "a", ""}, "\n") + "\n"
+	var out bytes.Buffer
+	m := New(Options{
+		DataDir:       dir,
+		EnvFile:       filepath.Join(dir, "daemon.env"),
+		NoColor:       true,
+		Classic:       true,
+		In:            strings.NewReader(script),
+		Out:           &out,
+		ServiceRunner: &fakeServiceRunner{},
+	})
+	_ = m.Run(context.Background())
+	if !strings.Contains(out.String(), "Setup Kharej (Secondary Node)") {
+		t.Fatalf("expected [a] on secondary node to open Setup Kharej, got:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "Setup Iran (Primary Node)") {
+		t.Fatalf("secondary node must NOT open Setup Iran from [a]:\n%s", out.String())
 	}
 }

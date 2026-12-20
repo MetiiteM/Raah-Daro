@@ -45,30 +45,32 @@ type Request struct {
 	Token    string          `json:"token,omitempty"`
 }
 type Response struct {
-	Result   *control.Test     `json:"result,omitempty"`
-	ID       string            `json:"id"`
-	Nodes    []string          `json:"nodes,omitempty"`
-	Peers    []string          `json:"peers,omitempty"`
-	Profiles []tunnels.Profile `json:"profiles,omitempty"`
-	Status   []tunnels.Status  `json:"status,omitempty"`
-	Revision string            `json:"revision,omitempty"`
-	Writable bool              `json:"writable"`
-	CanTest  bool              `json:"can_test"`
-	Job      *Job              `json:"job,omitempty"`
+	Result        *control.Test     `json:"result,omitempty"`
+	ID            string            `json:"id"`
+	Nodes         []string          `json:"nodes,omitempty"`
+	Peers         []string          `json:"peers,omitempty"`
+	Profiles      []tunnels.Profile `json:"profiles,omitempty"`
+	Status        []tunnels.Status  `json:"status,omitempty"`
+	Revision      string            `json:"revision,omitempty"`
+	Writable      bool              `json:"writable"`
+	CanTest       bool              `json:"can_test"`
+	BootstrapPort int               `json:"bootstrap_port,omitempty"`
+	Job           *Job              `json:"job,omitempty"`
 }
 type Service struct {
-	ctx      context.Context
-	id       *identity.Identity
-	peers    *peer.Store
-	mon      *tunnels.Monitor
-	config   Config
-	file     string
-	logf     func(string, ...any)
-	edits    sync.Mutex
-	jobs     sync.Mutex
-	current  *Job
-	busy     bool
-	receiver *receiver
+	EnsureBootstrapFunc func() (int, error)
+	ctx                 context.Context
+	id                  *identity.Identity
+	peers               *peer.Store
+	mon                 *tunnels.Monitor
+	config              Config
+	file                string
+	logf                func(string, ...any)
+	edits               sync.Mutex
+	jobs                sync.Mutex
+	current             *Job
+	busy                bool
+	receiver            *receiver
 }
 
 func New(ctx context.Context, dir, file string, id *identity.Identity, ps *peer.Store, m *tunnels.Monitor, logf func(string, ...any)) (*Service, error) {
@@ -195,6 +197,15 @@ func (s *Service) local(actor string, r Request) (out Response, err error) {
 }
 func (s *Service) Do(ctx context.Context, r Request) (Response, error) {
 	switch r.Action {
+	case "ensure_bootstrap":
+		if s.EnsureBootstrapFunc == nil {
+			return Response{}, errors.New("bootstrap listener unavailable")
+		}
+		port, err := s.EnsureBootstrapFunc()
+		if err != nil {
+			return Response{}, err
+		}
+		return Response{ID: s.id.NodeID, BootstrapPort: port}, nil
 	case "history":
 		if _, ok := s.config.Nodes[r.Node]; !ok {
 			return Response{}, errors.New("node not enrolled")

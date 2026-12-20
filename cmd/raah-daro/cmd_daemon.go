@@ -33,6 +33,7 @@ import (
 	"raah-daro/internal/perf"
 	"raah-daro/internal/policy"
 	"raah-daro/internal/session"
+	"raah-daro/internal/setuplink"
 	"raah-daro/internal/stealth"
 	"raah-daro/internal/store"
 	"raah-daro/internal/transport"
@@ -1108,7 +1109,22 @@ func runDaemon(args []string) {
 	admin, adminErr := managed.New(ctx, *dataDir, *profiles, id, peerStore, profileMonitor, managedLog)
 	if adminErr != nil {
 		managedLog("remote management disabled: %v", adminErr)
+	} else {
+		admin.EnsureBootstrapFunc = func() (int, error) {
+			return setuplink.EnsureHostedBootstrap(*dataDir, "0.0.0.0:0", setuplink.DefaultBootstrapTTL)
+		}
 	}
+	setuplink.SetOnBootstrapComplete(func(dir, remoteNodeID, tunnelName string) {
+		if dir != *dataDir {
+			return
+		}
+		if err := peerStore.Reload(); err != nil {
+			managedLog("bootstrap peer reload warning: %v", err)
+			return
+		}
+		managedLog("bootstrap complete: pinned peer=%s tunnel=%s (hot-reloaded)", remoteNodeID, tunnelName)
+	})
+	defer setuplink.StopHostedBootstrap(*dataDir)
 	go admin.Prune()
 
 	apiSrv, err := api.NewServer(api.ServerConfig{

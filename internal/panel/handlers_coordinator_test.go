@@ -51,3 +51,15 @@ func TestCoordinatorPanelEndpoints(t *testing.T) {
 		t.Fatalf("stop expected 200, got %d: %s", wStop.Code, wStop.Body.String())
 	}
 }
+
+func TestResolveCoordinatorPublicHostNeverWildcard(t *testing.T) {
+	if got := resolveCoordinatorPublicHost("", "203.0.113.10:55495", "0.0.0.0"); got != "203.0.113.10" {
+		t.Fatalf("expected 203.0.113.10 from r.Host, got %q", got)
+	}
+	if got := resolveCoordinatorPublicHost("198.51.100.20", "127.0.0.1:8080", "0.0.0.0"); got != "198.51.100.20" {
+		t.Fatalf("expected explicit host, got %q", got)
+	}
+	if got := resolveCoordinatorPublicHost("", "127.0.0.1:8080", "0.0.0.0"); got == "0.0.0.0" || got == "" {
+		t.Fatalf("resolveCoordinatorPublicHost must never return wildcard/empty, got %q", got)
+	}
+}

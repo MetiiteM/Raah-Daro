@@ -4,11 +4,17 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +53,7 @@ type CoordSnapshot struct {
 	JoinCommand   string           `json:"join_command"`
 	Host          string           `json:"host"`
 	Port          int              `json:"port"`
+	Pin           string           `json:"pin,omitempty"`
 	Phase         string           `json:"phase"` // "waiting_peer" | "reverse" | "direct" | "done" | "error"
 	Percent       int              `json:"percent"`
 	Done          bool             `json:"done"`
@@ -100,7 +107,7 @@ func (c CoordinatorConfig) withDefaults() CoordinatorConfig {
 		c.Pings = 6
 	}
 	if c.SpeedTime <= 0 {
-		c.SpeedTime = 2 * time.Second
+		c.SpeedTime = 1500 * time.Millisecond
 	}
 	if c.Timeout <= 0 {
 		c.Timeout = 5 * time.Second
@@ -108,37 +115,74 @@ func (c CoordinatorConfig) withDefaults() CoordinatorConfig {
 	return c
 }
 
-// FormatCoordinatorCode builds the single compact join token for Kharej.
+// canProbeRawICMP checks actual runtime privilege for raw ICMP sockets (never hardcoded SKIPPED).
+func canProbeRawICMP() (bool, string) {
+	if runtime.GOOS != "linux" {
+		return false, "icmp requires Linux raw sockets"
+	}
+	if os.Geteuid() != 0 {
+		pc, err := net.ListenPacket("ip4:icmp", "0.0.0.0")
+		if err != nil {
+			return false, "requires Linux CAP_NET_RAW or root"
+		}
+		_ = pc.Close()
+		return true, ""
+	}
+	pc, err := net.ListenPacket("ip4:icmp", "0.0.0.0")
+	if err != nil {
+		return false, "raw ICMP unavailable: " + err.Error()
+	}
+	_ = pc.Close()
+	return true, ""
+}
+
+// FormatCoordinatorCode builds the compact join token for Kharej (without pin for backwards compat).
 func FormatCoordinatorCode(host string, port int, token string) string {
 	return fmt.Sprintf("%s%s|%d|%s", CoordinatorCodePrefix, strings.TrimSpace(host), port, strings.TrimSpace(token))
 }
 
-// ParseCoordinatorCode parses an RD-TEST1|host|port|token string (tolerant of surrounding quotes/whitespace).
+// FormatPinnedCoordinatorCode builds a TLS 1.3 pinned RD-TEST1|host|port|token|pin join code.
+func FormatPinnedCoordinatorCode(host string, port int, token, certPin string) string {
+	return fmt.Sprintf("%s%s|%d|%s|%s", CoordinatorCodePrefix, strings.TrimSpace(host), port, strings.TrimSpace(token), strings.TrimSpace(certPin))
+}
+
+// ParseCoordinatorCode parses an RD-TEST1|host|port|token[|pin] string.
 func ParseCoordinatorCode(raw string) (host string, port int, token string, err error) {
+	host, port, token, _, err = ParsePinnedCoordinatorCode(raw)
+	return host, port, token, err
+}
+
+// ParsePinnedCoordinatorCode parses host, port, token, and optional SHA-256 TLS cert pin.
+func ParsePinnedCoordinatorCode(raw string) (host string, port int, token string, pin string, err error) {
 	s := strings.TrimSpace(strings.Trim(raw, `"'`))
 	if !strings.HasPrefix(s, CoordinatorCodePrefix) {
-		return "", 0, "", errors.New("invalid coordinator code (expected RD-TEST1|host|port|token)")
+		return "", 0, "", "", errors.New("invalid coordinator code (expected RD-TEST1|host|port|token[|pin])")
 	}
 	parts := strings.Split(strings.TrimPrefix(s, CoordinatorCodePrefix), "|")
 	if len(parts) < 3 {
-		return "", 0, "", errors.New("incomplete coordinator code (expected host|port|token)")
+		return "", 0, "", "", errors.New("incomplete coordinator code (expected host|port|token)")
 	}
 	host = strings.TrimSpace(parts[0])
 	port, err = strconv.Atoi(strings.TrimSpace(parts[1]))
 	if err != nil || port < 1 || port > 65535 {
-		return "", 0, "", errors.New("invalid coordinator port")
+		return "", 0, "", "", errors.New("invalid coordinator port")
 	}
 	token = strings.TrimSpace(parts[2])
-	if host == "" || token == "" {
-		return "", 0, "", errors.New("coordinator host and token are required")
+	if len(parts) >= 4 {
+		pin = strings.ToLower(strings.TrimSpace(parts[3]))
 	}
-	return host, port, token, nil
+	if host == "" || token == "" {
+		return "", 0, "", "", errors.New("coordinator host and token are required")
+	}
+	return host, port, token, pin, nil
 }
 
-// Coordinator runs on Iran, orchestrating Reverse & Direct phases and syncing live rows to both ends.
+// Coordinator runs on Iran over ephemeral pinned TLS 1.3, orchestrating Reverse & Direct phases
+// and syncing live benchmark results to both ends simultaneously.
 type Coordinator struct {
 	cfg    CoordinatorConfig
 	token  string
+	pin    string
 	ln     net.Listener
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -151,11 +195,22 @@ type Coordinator struct {
 	wg      sync.WaitGroup
 }
 
-// StartCoordinator opens a free TCP port on Iran and awaits Kharej to join.
+// StartCoordinator opens a TLS 1.3 coordinator on Iran with an ephemeral pinned certificate.
 func StartCoordinator(parent context.Context, rawCfg CoordinatorConfig) (*Coordinator, error) {
 	cfg := rawCfg.withDefaults()
+	cert, err := generateEphemeralCert()
+	if err != nil {
+		return nil, fmt.Errorf("generate coordinator TLS cert: %w", err)
+	}
+	leafSum := sha256.Sum256(cert.Certificate[0])
+	pin := hex.EncodeToString(leafSum[:])
+
+	tlsCfg := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS13,
+	}
 	addr := net.JoinHostPort(cfg.BindAddr, strconv.Itoa(cfg.Port))
-	ln, err := net.Listen("tcp", addr)
+	ln, err := tls.Listen("tcp", addr, tlsCfg)
 	if err != nil {
 		return nil, fmt.Errorf("start linktest coordinator on %s: %w", addr, err)
 	}
@@ -165,16 +220,17 @@ func StartCoordinator(parent context.Context, rawCfg CoordinatorConfig) (*Coordi
 	token := "CT-" + hex.EncodeToString(tokBytes)
 
 	ctx, cancel := context.WithCancel(parent)
-	code := FormatCoordinatorCode(cfg.PublicHost, actualPort, token)
+	code := FormatPinnedCoordinatorCode(cfg.PublicHost, actualPort, token, pin)
 
+	icmpOK, icmpReason := canProbeRawICMP()
 	initRows := func(dir string) []CoordRow {
 		out := make([]CoordRow, 0, len(cfg.Protocols))
 		for _, p := range cfg.Protocols {
 			st := "QUEUED"
 			det := ""
-			if p == "icmp" {
+			if p == "icmp" && !icmpOK {
 				st = "SKIPPED"
-				det = "requires Linux CAP_NET_RAW"
+				det = icmpReason
 			}
 			out = append(out, CoordRow{Direction: dir, Protocol: p, Status: st, Detail: det})
 		}
@@ -184,6 +240,7 @@ func StartCoordinator(parent context.Context, rawCfg CoordinatorConfig) (*Coordi
 	c := &Coordinator{
 		cfg:    cfg,
 		token:  token,
+		pin:    pin,
 		ln:     ln,
 		ctx:    ctx,
 		cancel: cancel,
@@ -193,6 +250,7 @@ func StartCoordinator(parent context.Context, rawCfg CoordinatorConfig) (*Coordi
 			JoinCommand: fmt.Sprintf("rd test join '%s'", code),
 			Host:        cfg.PublicHost,
 			Port:        actualPort,
+			Pin:         pin,
 			Phase:       "waiting_peer",
 			ReverseRows: initRows("reverse"),
 			DirectRows:  initRows("direct"),
@@ -218,7 +276,7 @@ func (c *Coordinator) Snapshot() CoordSnapshot {
 
 // Subscribe returns a live channel receiving snapshot updates on every state change.
 func (c *Coordinator) Subscribe() (<-chan CoordSnapshot, func()) {
-	ch := make(chan CoordSnapshot, 32)
+	ch := make(chan CoordSnapshot, 64)
 	c.mu.Lock()
 	c.subs[ch] = struct{}{}
 	ch <- cloneSnapshot(c.snap)
@@ -267,7 +325,6 @@ func (c *Coordinator) acceptLoop() {
 			return
 		}
 		c.handlePeer(conn)
-		// One coordinated session per run; close listener after completion.
 		if c.Snapshot().Done {
 			_ = c.ln.Close()
 			return
@@ -286,7 +343,8 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 		return
 	}
 	var auth coordWireMsg
-	if err := json.Unmarshal(line, &auth); err != nil || auth.Type != "auth" || auth.Token != c.token {
+	if err := json.Unmarshal(line, &auth); err != nil || auth.Type != "auth" ||
+		subtle.ConstantTimeCompare([]byte(auth.Token), []byte(c.token)) != 1 {
 		_ = enc.Encode(coordWireMsg{Type: "error", Error: "unauthorized coordinator token"})
 		return
 	}
@@ -410,7 +468,6 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 			return
 		}
 	}
-
 	if c.ctx.Err() != nil {
 		return
 	}
@@ -418,7 +475,7 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 		c.updateRow(row, mtu)
 	})
 
-	// Compute final BEST SETTINGS summary & broadcast completion BEFORE sending stop so Kharej always sees Done=true.
+	// Broadcast final Done snapshot BEFORE sending stop so Kharej always sees Done=true.
 	c.mu.Lock()
 	c.snap.Phase = "done"
 	c.snap.Percent = 100
@@ -461,7 +518,6 @@ func (c *Coordinator) updateRow(row CoordRow, mtu int) {
 	} else {
 		c.snap.ReverseRows = list
 	}
-	// Progress estimate across both phases
 	total := len(c.snap.ReverseRows) + len(c.snap.DirectRows)
 	doneCount := 0
 	for _, r := range c.snap.ReverseRows {
@@ -490,12 +546,11 @@ func (c *Coordinator) fail(msg string) {
 	c.mu.Unlock()
 }
 
-// runProbeSuite probes every protocol against host using its dedicated ephemeral port map.
 func (c *Coordinator) runProbeSuite(ctx context.Context, direction, host string, basePort int, ports map[string]int, probeTok string, emit func(CoordRow, int)) {
-	runProbeList(ctx, direction, host, basePort, c.cfg.Protocols, ports, probeTok, c.cfg.Pings, c.cfg.Timeout, emit)
+	runProbeList(ctx, direction, host, basePort, c.cfg.Protocols, ports, probeTok, c.cfg.Pings, c.cfg.SpeedTime, c.cfg.Timeout, emit)
 }
 
-func runProbeList(ctx context.Context, direction, host string, basePort int, protos []string, ports map[string]int, probeTok string, pings int, timeout time.Duration, emit func(CoordRow, int)) {
+func runProbeList(ctx context.Context, direction, host string, basePort int, protos []string, ports map[string]int, probeTok string, pings int, speedDur, timeout time.Duration, emit func(CoordRow, int)) {
 	measuredMTU := 0
 	if basePort > 0 {
 		mtuCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -503,12 +558,13 @@ func runProbeList(ctx context.Context, direction, host string, basePort int, pro
 		cancel()
 	}
 	mtuSent := false
+	icmpOK, icmpReason := canProbeRawICMP()
 	for _, proto := range protos {
 		if ctx.Err() != nil {
 			return
 		}
-		if proto == "icmp" {
-			emit(CoordRow{Direction: direction, Protocol: proto, Status: "SKIPPED", Detail: "requires Linux CAP_NET_RAW"}, 0)
+		if proto == "icmp" && !icmpOK {
+			emit(CoordRow{Direction: direction, Protocol: proto, Status: "SKIPPED", Detail: icmpReason}, 0)
 			continue
 		}
 		port := ports[proto]
@@ -527,10 +583,14 @@ func runProbeList(ctx context.Context, direction, host string, basePort int, pro
 			ObfsPort:      port,
 			ProtocolPorts: map[string]int{proto: port},
 			Protocols:     []string{proto},
+			PingCount:     pings,
 			Timeout:       timeout,
 			Direction:     "direct",
+			PayloadBytes:  512 * 1024,
+			SpeedDuration: speedDur,
+			skipMTU:       true,
 		}
-		row, _ := probeProtocolSingle(ctx, direction, proto, cfg)
+		row := probeProtocolReal(ctx, direction, proto, cfg)
 		mtu := 0
 		if !mtuSent && measuredMTU > 0 {
 			mtu = measuredMTU
@@ -540,28 +600,55 @@ func runProbeList(ctx context.Context, direction, host string, basePort int, pro
 	}
 }
 
-// probeProtocolSingle runs a real handshake + RTT probe against the peer's dedicated ephemeral port.
-func probeProtocolSingle(ctx context.Context, direction, proto string, cfg RunConfig) (CoordRow, int) {
-	port := cfg.ProtocolPorts[proto]
+// probeProtocolReal runs real multi-sample echo pings (RTT, Jitter, Loss) and a brief
+// upload/download throughput burst via the existing battle-tested linktest.Run engine.
+func probeProtocolReal(ctx context.Context, direction, proto string, cfg RunConfig) CoordRow {
 	row := CoordRow{Direction: direction, Protocol: proto, Status: "DOWN"}
-	pCtx, cancel := context.WithTimeout(ctx, max(cfg.Timeout, 4*time.Second))
+	pCtx, cancel := context.WithTimeout(ctx, max(cfg.Timeout*3, 18*time.Second))
 	defer cancel()
-	start := time.Now()
-	conn, err := dialProtocol(pCtx, cfg, proto, port)
+
+	rep, err := Run(pCtx, cfg)
 	if err != nil {
-		row.Detail = err.Error()
 		row.LossPct = 100
+		row.Detail = err.Error()
 		if strings.HasPrefix(err.Error(), "SKIPPED:") {
 			row.Status = "SKIPPED"
 		}
-		return row, 0
+		return row
 	}
-	defer conn.Close()
-	rtt := float64(time.Since(start).Microseconds()) / 1000.0
-	row.Status = "OK"
-	row.RTTMs = rtt
-	row.Score = scoreFromMetrics(rtt, 0, 0)
-	return row, 0
+	if len(rep.Results) == 0 {
+		row.LossPct = 100
+		row.Detail = "no probe result returned"
+		return row
+	}
+	res := rep.Results[0]
+	row.RTTMs = res.AvgRTTMs
+	row.JitterMs = res.JitterMs
+	row.LossPct = res.LossPct
+	row.UpMbps = res.Upload.Mbps
+	row.DownMbps = res.Download.Mbps
+	row.Score = int(res.Score)
+	if row.Score == 0 && res.Status != StatusBlocked && row.LossPct < 100 {
+		row.Score = scoreFromMetrics(row.RTTMs, row.JitterMs, row.LossPct)
+	}
+	row.Detail = res.Error
+	switch res.Status {
+	case StatusSkipped:
+		row.Status = "SKIPPED"
+	case StatusBlocked, StatusCancelled:
+		row.Status = "DOWN"
+	case StatusUnstable, StatusLossy:
+		row.Status = "UNSTABLE"
+	default:
+		if row.LossPct >= 99.9 {
+			row.Status = "DOWN"
+		} else if row.LossPct > 5 || row.JitterMs > 30 {
+			row.Status = "UNSTABLE"
+		} else {
+			row.Status = "OK"
+		}
+	}
+	return row
 }
 
 func findFreeBasePort(bind string, span int) (int, error) {
@@ -667,26 +754,54 @@ func cloneSnapshot(s CoordSnapshot) CoordSnapshot {
 	return cp
 }
 
-// JoinCoordinator connects Kharej to Iran's coordinator, executes both Reverse (dial) and Direct (serve)
-// phases, and calls onUpdate on every synchronized snapshot streamed back by Iran.
+// JoinCoordinator connects Kharej to Iran's TLS 1.3 pinned coordinator, executes both
+// Reverse (dial) and Direct (serve) phases with mutex-protected JSON writes, and calls
+// onUpdate on every synchronized snapshot streamed back by Iran.
 func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(CoordSnapshot)) (CoordSnapshot, error) {
-	host, port, token, err := ParseCoordinatorCode(code)
+	host, port, token, pin, err := ParsePinnedCoordinatorCode(code)
 	if err != nil {
 		return CoordSnapshot{}, err
 	}
 	if strings.TrimSpace(localBind) == "" {
 		localBind = "0.0.0.0"
 	}
-	d := net.Dialer{Timeout: 10 * time.Second}
+	tlsCfg := &tls.Config{
+		InsecureSkipVerify: true, // Strictly verified by SHA-256 cert pin when provided.
+		MinVersion:         tls.VersionTLS13,
+	}
+	if pin != "" {
+		tlsCfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			if len(rawCerts) == 0 {
+				return errors.New("coordinator certificate missing")
+			}
+			sum := sha256.Sum256(rawCerts[0])
+			got := hex.EncodeToString(sum[:])
+			if subtle.ConstantTimeCompare([]byte(got), []byte(pin)) != 1 {
+				return errors.New("coordinator TLS certificate pin mismatch")
+			}
+			return nil
+		}
+	}
+	d := tls.Dialer{
+		NetDialer: &net.Dialer{Timeout: 10 * time.Second},
+		Config:    tlsCfg,
+	}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return CoordSnapshot{}, fmt.Errorf("connect to coordinator %s:%d: %w", host, port, err)
 	}
 	defer conn.Close()
 
+	var encMu sync.Mutex
 	enc := json.NewEncoder(conn)
+	sendMsg := func(m coordWireMsg) error {
+		encMu.Lock()
+		defer encMu.Unlock()
+		return enc.Encode(m)
+	}
+
 	br := bufio.NewReader(conn)
-	if err := enc.Encode(coordWireMsg{Type: "auth", Token: token}); err != nil {
+	if err := sendMsg(coordWireMsg{Type: "auth", Token: token}); err != nil {
 		return CoordSnapshot{}, err
 	}
 
@@ -730,15 +845,15 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 				protos = []string{"tcp-tls", "wss-tls", "h2-tls", "split-http", "quic", "udp-obfs", "wg-udp", "asymmetric-quic", "dnstt", "icmp"}
 			}
 			go func(base int, ports map[string]int, list []string, ptok string) {
-				runProbeList(ctx, "reverse", host, base, list, ports, ptok, 4, 4*time.Second, func(row CoordRow, mtu int) {
-					_ = enc.Encode(coordWireMsg{Type: "row", Row: &row, MTU: mtu})
+				runProbeList(ctx, "reverse", host, base, list, ports, ptok, 4, 1500*time.Millisecond, 4*time.Second, func(row CoordRow, mtu int) {
+					_ = sendMsg(coordWireMsg{Type: "row", Row: &row, MTU: mtu})
 				})
-				_ = enc.Encode(coordWireMsg{Type: "reverse_done"})
+				_ = sendMsg(coordWireMsg{Type: "reverse_done"})
 			}(msg.BasePort, msg.Ports, protos, msg.ProbeTok)
 		case "serve_direct":
 			dirBase, berr := findFreeBasePort(localBind, 16)
 			if berr != nil {
-				_ = enc.Encode(coordWireMsg{Type: "error", Error: berr.Error()})
+				_ = sendMsg(coordWireMsg{Type: "error", Error: berr.Error()})
 				return last, berr
 			}
 			srv, serr := StartServer(ServerConfig{
@@ -750,7 +865,7 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 				EnableDNS: true,
 			})
 			if serr != nil {
-				_ = enc.Encode(coordWireMsg{Type: "error", Error: serr.Error()})
+				_ = sendMsg(coordWireMsg{Type: "error", Error: serr.Error()})
 				return last, serr
 			}
 			dirSrv = srv
@@ -763,7 +878,7 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 			} else {
 				delete(dirPorts, "asymmetric-quic")
 			}
-			_ = enc.Encode(coordWireMsg{
+			_ = sendMsg(coordWireMsg{
 				Type:     "direct_ready",
 				BasePort: srv.BasePort(),
 				ProbeTok: srv.Token(),

@@ -55,3 +55,42 @@ func TestMainMenuV11ThreeEntryLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestRunSetupKharejManualDirectAndReverse(t *testing.T) {
+	dir := t.TempDir()
+	// Select [2] Setup Kharej -> [2] Manual -> [1] Reverse (Kharej dials Iran) -> [1] Quick -> [1] tcp-tls -> name -> port -> Iran IP -> [0] Exit
+	script := strings.Join([]string{
+		"2",
+		"2",
+		"1",
+		"1",
+		"1",
+		"kharej-rev",
+		"19443",
+		"203.0.113.10",
+		"0",
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	m := New(Options{
+		DataDir:       dir,
+		EnvFile:       filepath.Join(dir, "daemon.env"),
+		NoColor:       true,
+		Classic:       true,
+		In:            strings.NewReader(script),
+		Out:           &out,
+		ServiceRunner: &fakeServiceRunner{},
+	})
+	if err := m.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "Setup Kharej (Manual / Custom)") {
+		t.Fatalf("expected dedicated Kharej Manual header, got:\n%s", out.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "tunnels.yaml"))
+	if err != nil {
+		t.Fatalf("read tunnels.yaml: %v", err)
+	}
+	if !strings.Contains(string(raw), "direction: direct") || !strings.Contains(string(raw), "203.0.113.10:19443") {
+		t.Fatalf("expected Kharej reverse topology to save as direct dialer to Iran IP, got:\n%s", string(raw))
+	}
+}

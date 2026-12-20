@@ -8,12 +8,12 @@ import (
 )
 
 func TestCoordinatorCodeRoundTrip(t *testing.T) {
-	code := FormatCoordinatorCode("193.201.66.143", 31234, "CT-abcdef0123456789")
+	code := FormatCoordinatorCode("203.0.113.10", 31234, "CT-abcdef0123456789")
 	host, port, tok, err := ParseCoordinatorCode(code)
 	if err != nil {
 		t.Fatalf("ParseCoordinatorCode: %v", err)
 	}
-	if host != "193.201.66.143" || port != 31234 || tok != "CT-abcdef0123456789" {
+	if host != "203.0.113.10" || port != 31234 || tok != "CT-abcdef0123456789" {
 		t.Fatalf("unexpected parsed code: host=%q port=%d tok=%q", host, port, tok)
 	}
 	if _, _, _, err := ParseCoordinatorCode("bad-code"); err == nil {

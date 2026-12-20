@@ -2,6 +2,28 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v1.1.1 — Security Scrub, Mutual Ed25519 Bootstrap, Real TLS Coordinator & Panel Polish
+
+### Security & Critical Fixes
+- **OpSec IP Scrub**: Replaced all hardcoded production server IPs with RFC 5737 documentation IPs (`203.0.113.10`, `198.51.100.20`) across tests and `web/static/index.html` (zero remaining matches).
+- **Mutual Ed25519 Trust in 1-Step `rd://` Setup (`internal/setuplink/bootstrap.go`, `bundle.go`)**:
+  - Embedded a short-lived, single-use 128-bit bootstrap token (stored only as SHA-256 hash on Iran in `bootstrap_tokens.json`) inside v2 `rd://` links.
+  - Added pinned TLS 1.3 bootstrap exchange (`StartBootstrapListener` / `ExchangeBootstrap`) verifying proof-of-possession of Kharej's Ed25519 client certificate, atomically burning the token, pinning Kharej in Iran's `peers.json`, and binding Iran's pending tunnel profile from `pending-peer` to Kharej's real `NodeID` (never self `NodeID`).
+- **Direct Mode & Dedicated Kharej Manual Setup (`internal/setuplink/bundle.go`, `internal/menu/menu_v11.go`)**:
+  - Added `ForceEndpointHost(endpoint, newHost)` so inverting `direct -> reverse` on Kharej always binds `0.0.0.0:<port>`.
+  - Fixed `runSetupIran` Direct mode prompts/target IP and replaced the broken `runSetupIran` redirect inside `runSetupKharej` with a dedicated `runSetupKharejManual` flow using proper `secondary` role and direction semantics.
+- **Encrypted TLS 1.3 Coordinator & Real Multi-Sample Benchmarks (`internal/linktest/coordinator.go`, `internal/panel/handlers_coordinator.go`)**:
+  - Wrapped coordinator control channel in ephemeral TLS 1.3 with SHA-256 certificate pin inside `RD-TEST1|<host>|<port>|<token>|<pin>`.
+  - Upgraded `probeProtocolReal` to execute real multi-sample ping/jitter/loss + throughput bursts via `linktest.Run`.
+  - Replaced hardcoded `icmp` skip with runtime raw-socket privilege detection (`canProbeRawICMP`).
+  - Added mutex protection around concurrent `enc.Encode` calls in `JoinCoordinator`.
+  - Added `resolveCoordinatorPublicHost` so the Web Panel never emits `0.0.0.0` in `RD-TEST1|` join codes.
+- **Web Panel Polish (`internal/tunnels/status.go`, `web/src/js/05-managed.js`, `05c-coordinator.js`, `05-mappings-system-settings.js`, `web/static/*`)**:
+  - Populated `PeerIP`, `RetransmitPct` (from `best.RetransRate * 100`) live in `summarize()` and rendered direction, peer IP, uptime, and retransmit % on tunnel cards.
+  - Wired `"Create Tunnel with Winner"` to open the `+ New Tunnel` modal pre-filled with winning `protocol`, `direction`, `preset`, and `tcp_mss_clamp`.
+  - Replaced raw browser `confirm()` on tunnel edit with a structured `"Review Changes"` old-vs-new field diff modal.
+  - Rebuilt `web/static/app.js` from 11 modules (`259428 -> 223033 bytes`).
+
 ## v1.1.0 — UX, Architecture & Dual-Sync Foundation Reset
 
 ### Added

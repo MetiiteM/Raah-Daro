@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -92,10 +93,7 @@ func (s *Server) coordinatorStart(_ context.Context, w http.ResponseWriter, r *h
 	if bind == "" {
 		bind = "0.0.0.0"
 	}
-	pubHost := strings.TrimSpace(req.Host)
-	if pubHost == "" {
-		pubHost = bind
-	}
+	pubHost := resolveCoordinatorPublicHost(req.Host, r.Host, bind)
 	coord, err := linktest.StartCoordinator(context.Background(), linktest.CoordinatorConfig{
 		BindAddr:   bind,
 		PublicHost: pubHost,
@@ -140,6 +138,48 @@ func (s *Server) coordinatorStop(_ context.Context, _ http.ResponseWriter, _ *ht
 		coord.Stop()
 	}
 	return map[string]any{"stopped": true}, http.StatusOK, nil
+}
+
+// resolveCoordinatorPublicHost never emits 0.0.0.0 in RD-TEST1 join codes; it prefers
+// explicit request host, then non-loopback r.Host, then the host's first non-loopback IPv4 interface.
+func resolveCoordinatorPublicHost(reqHost, httpHost, bind string) string {
+	isWildcard := func(h string) bool {
+		h = strings.Trim(strings.TrimSpace(h), "[]")
+		return h == "" || h == "0.0.0.0" || h == "::"
+	}
+	if h := strings.TrimSpace(reqHost); !isWildcard(h) {
+		return h
+	}
+	if h := strings.TrimSpace(httpHost); h != "" {
+		if splitH, _, err := net.SplitHostPort(h); err == nil {
+			h = splitH
+		}
+		if !isWildcard(h) && h != "127.0.0.1" && h != "::1" && !strings.EqualFold(h, "localhost") {
+			return strings.Trim(h, "[]")
+		}
+	}
+	if !isWildcard(bind) {
+		return strings.Trim(bind, "[]")
+	}
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+				continue
+			}
+			addrs, aerr := iface.Addrs()
+			if aerr != nil {
+				continue
+			}
+			for _, a := range addrs {
+				if ipNet, ok := a.(*net.IPNet); ok {
+					if v4 := ipNet.IP.To4(); v4 != nil && !v4.IsLoopback() && !v4.IsLinkLocalUnicast() {
+						return v4.String()
+					}
+				}
+			}
+		}
+	}
+	return "127.0.0.1"
 }
 
 func (s *Server) coordinatorJoin(_ context.Context, w http.ResponseWriter, r *http.Request) (any, int, error) {

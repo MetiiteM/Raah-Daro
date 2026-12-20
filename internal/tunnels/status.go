@@ -128,6 +128,8 @@ func summarize(i *instance, now time.Time) Status {
 			s.RTT = float64(best.EWMARTT) / 1e6
 			s.Loss = best.LossRate * 100
 			s.Jitter = float64(best.Jitter) / 1e6
+			s.RetransmitPct = best.RetransRate * 100
+			s.PeerIP = best.RemoteAddr
 		}
 	}
 	prev := i.previous

@@ -70,12 +70,13 @@
       const online = row.paths > 0;
       const stale = Date.now() - Date.parse(row.observed) > 20000 && Math.abs(Date.now() - Date.parse(state.status.observed_at)) < 20000;
       const status = stale ? label("Stale","قدیمی") : fa ? states[row.state] || row.state : row.state;
+      const fmtUp = sec => sec > 3600 ? Math.floor(sec/3600)+"h "+Math.floor((sec%3600)/60)+"m" : sec > 60 ? Math.floor(sec/60)+"m" : sec > 0 ? sec+"s" : "—";
       const top = el("summary",null,
-        el("div",{class:"profile-name"},el("bdi",{text:row.name}),el("small",{dir:"ltr",text:row.protocol})),
+        el("div",{class:"profile-name"},el("bdi",{text:row.name}),el("small",{dir:"ltr",text:(row.direction||"")+" · "+row.protocol+(row.peer_ip?" · "+row.peer_ip:"")})),
         el("span",{class:"profile-health", text:status}),
-        cell(label("Connections","اتصال فعال"), String(row.connections)),
+        cell(label("Connections","اتصال فعال"), String(row.connections)+(row.uptime_sec?" · "+fmtUp(row.uptime_sec):"")),
         cell(label("Send / receive","ارسال / دریافت"), online ? number(row.up)+" / "+number(row.down)+" Mbps":"—"),
-        cell(label("RTT / loss","تأخیر / افت"),online ? number(row.rtt)+" ms / "+number(row.loss)+"%":"—"),
+        cell(label("RTT / loss / retx","تأخیر / افت / بازارسال"),online ? number(row.rtt)+" ms / "+number(row.loss)+"%"+(row.retransmit_pct!=null?" / "+number(row.retransmit_pct)+"%":""):"—"),
         el("span",{class:"profile-arrow",text:"⌄"}));
       item.dataset.state = stale ? "STALE" : row.state;
       const tools=el("div",{class:"rd-tools"});

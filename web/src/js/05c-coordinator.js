@@ -16,6 +16,7 @@
         { badge: badgeCls, text: r.status || "QUEUED" },
         { cls: "mono ltr-val", text: r.rtt_ms ? r.rtt_ms.toFixed(1) + " ms" : "—" },
         { cls: "mono ltr-val", text: r.status === "OK" || r.status === "UNSTABLE" || r.status === "DOWN" ? (r.loss_pct || 0).toFixed(1) + "%" : "—" },
+        { cls: "mono ltr-val", text: (r.up_mbps || r.down_mbps) ? (r.up_mbps || 0).toFixed(1) + " / " + (r.down_mbps || 0).toFixed(1) : "—" },
         { cls: "mono ltr-val", text: r.score ? String(r.score) : "—" }
       ];
       cells.forEach(function (c) {
@@ -143,10 +144,22 @@
     if (winBtn && !winBtn._coordBound) {
       winBtn._coordBound = true;
       winBtn.addEventListener("click", function () {
-        const b = _lastCoordSnap && _lastCoordSnap.best && (_lastCoordSnap.best.best_reverse || _lastCoordSnap.best.best_direct);
+        const best = _lastCoordSnap && _lastCoordSnap.best;
+        const b = best && (best.best_reverse || best.best_direct);
         if (!b) return;
         if (typeof switchTab === "function") switchTab("tunnels");
-        toast((state.lang === "en" ? "Winner ready: " : "تنظیم برنده آماده است: ") + b.protocol + " (" + b.direction + ")", "ok");
+        setTimeout(function () {
+          if (typeof window.rdOpenWinnerTunnel === "function") {
+            window.rdOpenWinnerTunnel({
+              protocol: b.protocol,
+              direction: b.direction,
+              preset: best.recommended_preset || "balance",
+              tcp_mss_clamp: best.tcp_mss_clamp || 0
+            });
+          } else {
+            toast((state.lang === "en" ? "Winner ready: " : "تنظیم برنده آماده است: ") + b.protocol + " (" + b.direction + ")", "ok");
+          }
+        }, 80);
       });
     }
     apiGet("/api/v1/linktest/coordinator/status").then(function (snap) {

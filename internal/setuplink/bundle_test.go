@@ -27,7 +27,7 @@ func TestBundleV2RoundTripAndTamperRejection(t *testing.T) {
 		},
 	}
 
-	env, err := BuildEnvelopeFromProfile(iranDir, "193.201.66.143", p, 3)
+	env, err := BuildEnvelopeFromProfile(iranDir, "203.0.113.10", p, 3)
 	if err != nil {
 		t.Fatalf("BuildEnvelopeFromProfile: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestBundleV2RoundTripAndTamperRejection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeBundle: %v", err)
 	}
-	if gotEnv.Version != 2 || gotEnv.Host != "193.201.66.143" || gotEnv.PeerNodeID != env.PeerNodeID || gotEnv.Profile.Name != "office-rev" {
+	if gotEnv.Version != 2 || gotEnv.Host != "203.0.113.10" || gotEnv.PeerNodeID != env.PeerNodeID || gotEnv.Profile.Name != "office-rev" {
 		t.Fatalf("decoded bundle mismatch: %+v", gotEnv)
 	}
 
@@ -90,7 +90,7 @@ func TestApplyBundleAutoTrustsPeerAndSavesYAML(t *testing.T) {
 		CarryUDP:  true,
 		Preset:    "balance",
 	}
-	env, err := BuildEnvelopeFromProfile(iranDir, "193.201.66.143", p, 3)
+	env, err := BuildEnvelopeFromProfile(iranDir, "203.0.113.10", p, 3)
 	if err != nil {
 		t.Fatalf("BuildEnvelopeFromProfile: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestApplyBundleAutoTrustsPeerAndSavesYAML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyBundle: %v", err)
 	}
-	if saved.Direction != "direct" || saved.Endpoint != "193.201.66.143:19443" {
+	if saved.Direction != "direct" || saved.Endpoint != "203.0.113.10:19443" {
 		t.Fatalf("expected inverted direct dialer to Iran IP, got dir=%q ep=%q", saved.Direction, saved.Endpoint)
 	}
 

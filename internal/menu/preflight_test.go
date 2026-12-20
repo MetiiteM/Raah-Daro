@@ -57,7 +57,7 @@ func TestBuildRoleAwareDaemonArgsReverseAndDirect(t *testing.T) {
 	}
 
 	// Reverse on Abroad (secondary): connect-only to Iran IP, zero listeners
-	abroadRev, err := BuildRoleAwareDaemonArgs("reverse", "secondary", "193.201.66.143", 19443, 19444, 19445, DaemonArgs{
+	abroadRev, err := BuildRoleAwareDaemonArgs("reverse", "secondary", "203.0.113.10", 19443, 19444, 19445, DaemonArgs{
 		Listen:    "0.0.0.0:8252",
 		ListenWSS: "0.0.0.0:8252",
 	})
@@ -67,7 +67,7 @@ func TestBuildRoleAwareDaemonArgsReverseAndDirect(t *testing.T) {
 	if abroadRev.Listen != "" || abroadRev.ListenWSS != "" || abroadRev.ListenQUIC != "" {
 		t.Fatalf("reverse secondary must not listen: %+v", abroadRev)
 	}
-	want := "193.201.66.143:19443,wss://193.201.66.143:19444/rd-ws,quic://193.201.66.143:19445"
+	want := "203.0.113.10:19443,wss://203.0.113.10:19444/rd-ws,quic://203.0.113.10:19445"
 	if got := strings.Join(abroadRev.Connect, ","); got != want {
 		t.Fatalf("reverse secondary connect mismatch: got %q want %q", got, want)
 	}
@@ -82,11 +82,11 @@ func TestBuildRoleAwareDaemonArgsReverseAndDirect(t *testing.T) {
 	}
 
 	// Direct on Iran (primary): connect-only to Abroad IP
-	iranDir, err := BuildRoleAwareDaemonArgs("direct", "primary", "91.186.213.166", 19443, 19444, 0, DaemonArgs{})
+	iranDir, err := BuildRoleAwareDaemonArgs("direct", "primary", "198.51.100.20", 19443, 19444, 0, DaemonArgs{})
 	if err != nil {
 		t.Fatalf("direct primary: %v", err)
 	}
-	if iranDir.Listen != "" || len(iranDir.Connect) != 2 || iranDir.Connect[0] != "91.186.213.166:19443" {
+	if iranDir.Listen != "" || len(iranDir.Connect) != 2 || iranDir.Connect[0] != "198.51.100.20:19443" {
 		t.Fatalf("unexpected direct primary: %+v", iranDir)
 	}
 

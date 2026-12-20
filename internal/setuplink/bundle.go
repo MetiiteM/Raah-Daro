@@ -39,6 +39,8 @@ type Envelope struct {
 	PeerFingerprint string          `json:"peer_fingerprint,omitempty"`
 	PeerRole        string          `json:"peer_role,omitempty"`
 	PeerPubKeyB64   string          `json:"peer_pubkey_b64,omitempty"`
+	BootstrapToken  string          `json:"bootstrap_token,omitempty"`
+	BootstrapPort   int             `json:"bootstrap_port,omitempty"`
 	KeepaliveSec    int             `json:"keepalive_sec,omitempty"`
 	MTU             int             `json:"mtu,omitempty"`
 	CreatedAt       string          `json:"created_at,omitempty"`
@@ -86,8 +88,8 @@ func EncodeBundle(env Envelope) (string, error) {
 	if env.CreatedAt == "" {
 		env.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
-	if env.Profile.Peer == "" && env.PeerNodeID != "" {
-		env.Profile.Peer = env.PeerNodeID
+	if env.Profile.Peer == "" {
+		env.Profile.Peer = PendingPeerSentinel
 	}
 	if err := env.Validate(); err != nil {
 		return "", err
@@ -174,14 +176,19 @@ func EnsureIdentity(dir, role string) (*identity.Identity, error) {
 	return id, nil
 }
 
-// BuildEnvelopeFromProfile attaches the local node's public Ed25519 identity to a tunnel profile.
+// BuildEnvelopeFromProfile attaches the local node's public Ed25519 identity and a fresh
+// single-use bootstrap token to a tunnel profile (never embedding self NodeID as Peer).
 func BuildEnvelopeFromProfile(dir, host string, p tunnels.Profile, keepaliveSec int) (Envelope, error) {
 	id, err := EnsureIdentity(dir, "primary")
 	if err != nil {
 		return Envelope{}, err
 	}
-	if p.Peer == "" {
-		p.Peer = id.NodeID
+	if p.Peer == "" || p.Peer == id.NodeID {
+		p.Peer = PendingPeerSentinel
+	}
+	bootTok, err := IssueBootstrapToken(dir, p.Name, DefaultBootstrapTTL)
+	if err != nil {
+		return Envelope{}, fmt.Errorf("issue bootstrap token: %w", err)
 	}
 	env := Envelope{
 		Version:         2,
@@ -189,6 +196,7 @@ func BuildEnvelopeFromProfile(dir, host string, p tunnels.Profile, keepaliveSec 
 		PeerNodeID:      id.NodeID,
 		PeerFingerprint: id.Fingerprint,
 		PeerRole:        id.Role,
+		BootstrapToken:  bootTok,
 		KeepaliveSec:    keepaliveSec,
 		MTU:             p.MTU,
 		CreatedAt:       time.Now().UTC().Format(time.RFC3339),
@@ -220,6 +228,31 @@ func ExportBundle(ctx context.Context, dir, socket, name, host string) (string, 
 		}
 	}
 	return "", errors.New("unknown tunnel")
+}
+
+// ForceEndpointHost unconditionally replaces the host in endpoint while preserving scheme, port, and path.
+func ForceEndpointHost(endpoint, newHost string) string {
+	newHost = strings.TrimSpace(newHost)
+	if newHost == "" {
+		return endpoint
+	}
+	if strings.Contains(endpoint, "://") {
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Host == "" {
+			return endpoint
+		}
+		_, port, err := net.SplitHostPort(u.Host)
+		if err != nil {
+			return endpoint
+		}
+		u.Host = net.JoinHostPort(newHost, port)
+		return u.String()
+	}
+	_, port, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		return endpoint
+	}
+	return net.JoinHostPort(newHost, port)
 }
 
 // RewriteEndpointHost replaces an unspecified bind host (0.0.0.0 / ::) with remoteHost.
@@ -264,8 +297,16 @@ func ApplyBundle(ctx context.Context, dir, socket, link, localRole string) (tunn
 	if localRole == "" {
 		localRole = "secondary"
 	}
-	if _, err := EnsureIdentity(dir, localRole); err != nil {
+	localID, err := EnsureIdentity(dir, localRole)
+	if err != nil {
 		return tunnels.Profile{}, env, fmt.Errorf("init local identity: %w", err)
+	}
+
+	// If sender provided a single-use TLS 1.3 bootstrap listener, complete reciprocal Ed25519 trust now.
+	if env.BootstrapToken != "" && env.BootstrapPort > 0 && env.Host != "" && env.PeerFingerprint != "" {
+		if err := ExchangeBootstrap(ctx, env.Host, env.BootstrapPort, env.BootstrapToken, env.PeerFingerprint, localID); err != nil {
+			return tunnels.Profile{}, env, fmt.Errorf("mutual Ed25519 bootstrap failed: %w", err)
+		}
 	}
 
 	// Auto-trust sender's Ed25519 identity when embedded in v2 link (no manual pairing step!).
@@ -304,7 +345,7 @@ func ApplyBundle(ctx context.Context, dir, socket, link, localRole string) (tunn
 			}
 		} else if p.Direction == "direct" {
 			p.Direction = "reverse"
-			p.Endpoint = RewriteEndpointHost(p.Endpoint, "0.0.0.0")
+			p.Endpoint = ForceEndpointHost(p.Endpoint, "0.0.0.0")
 		}
 	}
 	if p.Enabled == nil {

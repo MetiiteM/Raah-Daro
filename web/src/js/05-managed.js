@@ -373,12 +373,42 @@
         if(wizard&&step<5){show(step+1);return;}
         if(submit.disabled)return;
         const profile=collect();
-        if(prior&&prior.Enabled!==false&&!confirm(txt("Editing can interrupt this tunnel. Continue?","ویرایش ممکن است اتصال‌های همین تونل را قطع کند. ادامه می‌دهید؟")+" "+view.id))return;
+        if(prior){
+          const keys=[["Name","Name"],["Direction","Direction"],["Endpoint","Endpoint"],["Mode","Mode"],["WireProfile","WireProfile"],["Preset","Preset"],["QuotaGB","Quota (GB)"],["MaxMbps","Max Mbps"],["MaxConns","Max Conns"],["MSS","TCP MSS"],["MTU","MTU"],["TunName","TUN Name"],["TunCIDR","TUN CIDR"],["PeerCIDR","Peer CIDR"],["CarryUDP","Carry UDP"],["Enabled","Enabled"]];
+          const diffs=keys.filter(([k])=>String(prior[k]??"")!==String(profile[k]??""));
+          const body=el("div",{class:"rd-diff-wrap"});
+          const tbl=el("table",{class:"rd-diff-tbl"});
+          tbl.append(el("thead",null,el("tr",null,el("th",{text:txt("Field","فیلد")}),el("th",{text:txt("Before","قبل")}),el("th",{text:txt("After","بعد")}))));
+          const tb=el("tbody");
+          if(diffs.length===0){tb.append(el("tr",null,el("td",{colspan:"3",text:txt("No field changes detected.","تغییری در فیلدها یافت نشد.")})));}
+          else{for(const [k,label] of diffs){tb.append(el("tr",null,el("td",{text:label}),el("td",{class:"mono ltr-val",text:String(prior[k]??"—")}),el("td",{class:"mono ltr-val rd-diff-new",text:String(profile[k]??"—")})));}}
+          tbl.append(tb);
+          body.append(el("p",{text:txt("Review changes before applying to the live tunnel.","قبل از اعمال روی تونل فعال، تغییرات را بررسی کنید.")}),tbl);
+          const confirmBtn=managedButton("mg-diff-confirm",txt("Confirm & Apply","تأیید و اعمال"),async()=>{
+            confirmBtn.disabled=true;
+            try{await save(view,node,prior.Name,profile);closeModal();}
+            catch(e){confirmBtn.disabled=false;toast(e.message||String(e),"bad");}
+          },true);
+          openModal(txt("Review Changes","بررسی تغییرات"),body,[managedButton(null,txt("Back","بازگشت"),closeModal),confirmBtn],submit,{wide:true});
+          return;
+        }
         submit.disabled=true;
-        try{await save(view,node,prior?prior.Name:"",profile);if(form.isConnected)closeModal();}
+        try{await save(view,node,"",profile);if(form.isConnected)closeModal();}
         catch(e){msg.textContent=e.message||String(e);msg.scrollIntoView({block:"nearest"});}
         finally{submit.disabled=false;}
       };
       openModal(prior?txt("Edit tunnel","ویرایش تونل"):txt("New tunnel","ساخت تونل"),form,[managedButton(null,txt("Cancel","انصراف"),closeModal),prev,next,submit],trigger,{wide:true});
+      if(imported&&imported._winner){
+        if(imported._winner.protocol)proto.value=imported._winner.protocol;
+        if(imported._winner.direction)fields.Direction.value=imported._winner.direction;
+        if(imported._winner.preset)fields.Preset.value=imported._winner.preset;
+        if(imported._winner.tcp_mss_clamp)fields.MSS.value=String(imported._winner.tcp_mss_clamp);
+      }
     }
+    window.rdOpenWinnerTunnel=function(winner){
+      const pref={Name:"winner-"+(winner.protocol||"tcp"),Direction:winner.direction||"reverse",Endpoint:(winner.protocol||"tcp-tls")+"://0.0.0.0:19443",Preset:winner.preset||"balance",MSS:winner.tcp_mss_clamp||0,Enabled:true,CarryUDP:true,_winner:winner};
+      const target=selected||localID||"";
+      const v={id:target,profiles:[],revision:""};
+      openEditor(v,target,null,null,pref);
+    };
   }

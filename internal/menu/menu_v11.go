@@ -139,9 +139,19 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		name = "iran-main"
 	}
 	pubIP := detectPublicHintIP()
-	host, err := m.promptLine("Iran public IP (embedded in rd:// link for Kharej)", pubIP)
+	hostPrompt := "Iran public IP (embedded in rd:// link for Kharej)"
+	if dir == "direct" {
+		hostPrompt = "Kharej public IP (target Iran will dial)"
+		pubIP = ""
+	}
+	host, err := m.promptLine(hostPrompt, pubIP)
 	if err != nil {
 		return m.handleErr(err)
+	}
+	if dir == "direct" && strings.TrimSpace(host) == "" {
+		m.errMsg("Kharej public IP is required in Direct mode.")
+		m.pause()
+		return false
 	}
 	portDef := defaultPortForTransport(proto)
 	portStr, err := m.promptLine("Tunnel port", strconv.Itoa(portDef))
@@ -260,13 +270,15 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 	}
 
 	// Silently initialize Ed25519 identity on Iran (zero manual pairing step!).
-	id, err := setuplink.EnsureIdentity(m.opts.DataDir, "primary")
-	if err != nil {
+	// Never set p.Peer to Iran's own NodeID; use pending-peer until Kharej proves its identity.
+	if _, err := setuplink.EnsureIdentity(m.opts.DataDir, "primary"); err != nil {
 		m.errMsg("Failed to initialize node identity: " + err.Error())
 		m.pause()
 		return false
 	}
-	p.Peer = id.NodeID
+	if p.Peer == "" {
+		p.Peer = setuplink.PendingPeerSentinel
+	}
 
 	if err := m.saveProfileToYAML(ctx, p); err != nil {
 		m.errMsg("Failed to save tunnel to tunnels.yaml: " + err.Error())
@@ -279,14 +291,28 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		_ = m.svc.Control("restart", m.opts.ServiceName)
 	}
 
-	env, err := setuplink.BuildEnvelopeFromProfile(m.opts.DataDir, host, p, 3)
+	linkHost := strings.TrimSpace(host)
+	if dir == "direct" {
+		linkHost = detectPublicHintIP()
+	}
+	env, err := setuplink.BuildEnvelopeFromProfile(m.opts.DataDir, linkHost, p, 3)
 	if err != nil {
 		m.errMsg("Saved tunnel, but failed to build rd:// link: " + err.Error())
 		m.pause()
 		return false
 	}
+	var stopBoot func()
+	if dir == "reverse" {
+		if bPort, stopFn, bErr := setuplink.StartBootstrapListener(ctx, m.opts.DataDir, "0.0.0.0:0"); bErr == nil {
+			env.BootstrapPort = bPort
+			stopBoot = stopFn
+		}
+	}
 	link, err := setuplink.EncodeBundle(env)
 	if err != nil {
+		if stopBoot != nil {
+			stopBoot()
+		}
 		m.errMsg("Saved tunnel, but failed to encode rd:// link: " + err.Error())
 		m.pause()
 		return false
@@ -303,7 +329,13 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 	if qr, qerr := panel.RenderQRTerminalUTF8(link, !m.opts.NoColor); qerr == nil && qr != "" {
 		m.println(qr)
 	}
-	m.pause()
+	if stopBoot != nil {
+		m.info(fmt.Sprintf("Bootstrap TLS 1.3 listener active on port %d — press Enter ONLY after Kharej connects (or to close).", env.BootstrapPort))
+		m.pause()
+		stopBoot()
+	} else {
+		m.pause()
+	}
 	return false
 }
 
@@ -321,7 +353,7 @@ func (m *Menu) runSetupKharej(ctx context.Context) bool {
 		return m.handleErr(err)
 	}
 	if choice == "manual" {
-		return m.runSetupIran(ctx, "tcp-tls", "reverse", 0)
+		return m.runSetupKharejManual(ctx)
 	}
 	link, err := m.promptLine("Paste rd:// setup link from Iran", "")
 	if err != nil {
@@ -352,6 +384,147 @@ func (m *Menu) runSetupKharej(ctx context.Context) bool {
 		} else {
 			m.errMsg(fmt.Sprintf("Service state: %s. Inspect: journalctl -u %s -n 30 --no-pager", st, m.opts.ServiceName))
 		}
+	}
+	m.pause()
+	return false
+}
+
+// runSetupKharejManual provides a dedicated Kharej (secondary) manual setup flow
+// with proper direction semantics (Reverse: Kharej dials Iran; Direct: Kharej listens on 0.0.0.0).
+func (m *Menu) runSetupKharejManual(ctx context.Context) bool {
+	th := m.t()
+	m.clearScreen()
+	m.renderSubmenuHeader("2", "Setup Kharej (Manual / Custom)", m.formatRolePill(), []string{
+		"Secondary node · Saves cleanly to tunnels.yaml · Initializes Ed25519 identity automatically",
+	})
+
+	m.printf("\n  %s %s\n", th.title("[Step 1/4]"), th.accent("Tunnel Direction (from Kharej perspective)"))
+	modeChoice, err := m.promptChoice("Choose topology", []MenuChoice{
+		{Key: "reverse", Label: "Reverse (Kharej dials Iran IP — Recommended, no inbound port on Kharej)", IsDefault: true},
+		{Key: "direct", Label: "Direct (Kharej listens on 0.0.0.0:<port>; Iran dials Kharej)"},
+	}, "reverse")
+	if err != nil {
+		return m.handleErr(err)
+	}
+
+	m.printf("\n  %s %s\n", th.title("[Step 2/4]"), th.accent("Setup Mode"))
+	setupMode, err := m.promptChoice("Choose mode", []MenuChoice{
+		{Key: "quick", Label: "Quick Setup (Smart Defaults)", IsDefault: true},
+		{Key: "custom", Label: "Custom / Fine-Tune (preset, quota, MSS, wire profile)"},
+	}, "quick")
+	if err != nil {
+		return m.handleErr(err)
+	}
+
+	m.printf("\n  %s %s\n", th.title("[Step 3/4]"), th.accent("Select Transport"))
+	proto, err := m.promptChoice("Transport protocol", v11Transports, "tcp-tls")
+	if err != nil {
+		return m.handleErr(err)
+	}
+
+	m.printf("\n  %s %s\n", th.title("[Step 4/4]"), th.accent("Endpoint & Settings"))
+	name, err := m.promptLine("Tunnel name", "kharej-main")
+	if err != nil {
+		return m.handleErr(err)
+	}
+	if strings.TrimSpace(name) == "" {
+		name = "kharej-main"
+	}
+	portDef := defaultPortForTransport(proto)
+	portStr, err := m.promptLine("Tunnel port", strconv.Itoa(portDef))
+	if err != nil {
+		return m.handleErr(err)
+	}
+	port, perr := strconv.Atoi(strings.TrimSpace(portStr))
+	if perr != nil || port < 1 || port > 65535 {
+		m.errMsg("Invalid port (must be 1-65535).")
+		m.pause()
+		return false
+	}
+
+	// In tunnels.yaml semantics on each node:
+	// - "direct" = THIS node dials remote (used by Kharej in Reverse topology)
+	// - "reverse" = THIS node listens on 0.0.0.0 (used by Kharej in Direct topology)
+	var nodeDir, endpoint string
+	if modeChoice == "reverse" {
+		iranIP, iErr := m.promptLine("Iran public IP (target Kharej will dial)", "")
+		if iErr != nil {
+			return m.handleErr(iErr)
+		}
+		iranIP = strings.TrimSpace(iranIP)
+		if iranIP == "" {
+			m.errMsg("Iran public IP is required when Kharej dials out.")
+			m.pause()
+			return false
+		}
+		nodeDir = "direct"
+		endpoint = formatTunnelEndpoint(proto, iranIP, port)
+	} else {
+		nodeDir = "reverse"
+		endpoint = formatTunnelEndpoint(proto, "0.0.0.0", port)
+	}
+
+	on := true
+	p := tunnels.Profile{
+		Name:      strings.TrimSpace(name),
+		Peer:      setuplink.PendingPeerSentinel,
+		Enabled:   &on,
+		Direction: nodeDir,
+		Endpoint:  endpoint,
+		CarryUDP:  true,
+		Preset:    "balance",
+	}
+	if proto == "l3" {
+		p.Mode = "l3"
+		p.TunName = "rdtun0"
+		p.TunCIDR = "10.200.0.2/30"
+		p.PeerCIDR = "10.200.0.1/30"
+		p.MTU = 1380
+	}
+	if setupMode == "custom" {
+		if proto == "asymmetric-quic" {
+			if wp, wErr := m.promptChoice("Wire profile", []MenuChoice{
+				{Key: "fake-tcp", Label: "fake-tcp (Recommended)", IsDefault: true},
+				{Key: "udp", Label: "udp"},
+			}, "fake-tcp"); wErr == nil {
+				p.WireProfile = wp
+			}
+		}
+		if preset, pErr := m.promptChoice("Performance preset", []MenuChoice{
+			{Key: "balance", Label: "balance (Recommended)", IsDefault: true},
+			{Key: "turbo", Label: "turbo (pool=2, low-latency)"},
+			{Key: "aggressive", Label: "aggressive (pool=4, low-latency)"},
+			{Key: "throughput", Label: "throughput (pool=4, high-throughput)"},
+		}, "balance"); pErr == nil {
+			p.Preset = preset
+		}
+		if qStr, qErr := m.promptLine("Traffic quota in GB (0 = unlimited)", "0"); qErr == nil {
+			if qv, e := strconv.ParseFloat(strings.TrimSpace(qStr), 64); e == nil && qv >= 0 {
+				p.QuotaGB = qv
+			}
+		}
+		if mssStr, mErr := m.promptLine("TCP MSS clamp (0 = auto)", "0"); mErr == nil {
+			if mv, e := strconv.Atoi(strings.TrimSpace(mssStr)); e == nil && (mv == 0 || (mv >= 536 && mv <= 65495)) {
+				p.MSS = mv
+			}
+		}
+	}
+
+	if _, err := setuplink.EnsureIdentity(m.opts.DataDir, "secondary"); err != nil {
+		m.errMsg("Failed to initialize secondary identity: " + err.Error())
+		m.pause()
+		return false
+	}
+	if err := m.saveProfileToYAML(ctx, p); err != nil {
+		m.errMsg("Failed to save tunnel to tunnels.yaml: " + err.Error())
+		m.pause()
+		return false
+	}
+	m.ok(fmt.Sprintf("Saved Kharej tunnel %q (%s -> %s) to tunnels.yaml.", p.Name, modeChoice, p.Endpoint))
+	m.info("Remember to trust Iran's Ed25519 identity (or use the 1-step rd:// link) before starting.")
+	if m.svc != nil && m.svc.Available() {
+		_ = m.svc.Control("enable", m.opts.ServiceName)
+		_ = m.svc.Control("restart", m.opts.ServiceName)
 	}
 	m.pause()
 	return false

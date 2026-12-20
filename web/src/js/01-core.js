@@ -1,0 +1,251 @@
+const I18N = {
+  fa: {
+    login_title: "ورود به پنل راه درو",
+    login_sub: "احراز هویت امن برای مدیریت تانل‌ها",
+    username: "نام کاربری",
+    password: "رمز عبور",
+    totp_opt: "کد ۲FA (اختیاری)",
+    sign_in: "ورود",
+    logout: "خروج",
+    nav_dashboard: "داشبورد",
+    nav_tunnels: "تانل‌ها",
+    nav_test: "تست اتصال",
+    nav_settings: "تنظیمات و عیب‌یابی",
+    offline: "آفلاین",
+    online: "آنلاین",
+    quick_actions: "دسترسی سریع",
+    new_tunnel: "+ تانل جدید",
+    import_rd: "ایمپورت rd://",
+    refresh: "بروزرسانی",
+    run_conn_test: "اجرای تست اتصال",
+    run_doctor: "اجرای عیب‌یابی",
+    tunnels_summary: "خلاصه تانل‌ها",
+    active_tunnels: "تانل‌های فعال",
+    live_throughput: "ترافیک لحظه‌ای",
+    avg_rtt: "میانگین پینگ",
+    daemon_status: "وضعیت سرویس",
+    host_iran: "میزبانی روی ایران (Coordinator)",
+    iran_pub_ip: "آی‌پی عمومی ایران (اختیاری)",
+    start_test: "شروع تست",
+    stop_test: "توقف",
+    join_kharej: "اتصال از سرور خارج",
+    join_code_label: "کد تست (RD-TEST1|...)",
+    join_test: "اتصال و همگام‌سازی",
+    tab_doctor: "عیب‌یابی (Doctor)",
+    tab_proxy: "پروکسی محلی",
+    tab_access: "دسترسی و امنیت",
+    tab_system: "بکاپ و سیستم",
+    no_tunnels: "هیچ تانلی ثبت نشده است.",
+    share_qr: "اشتراک rd://",
+    edit: "ویرایش",
+    enable: "فعال",
+    disable: "توقف",
+    del: "حذف",
+    copy: "کپی",
+    copied: "کپی شد",
+    cancel: "انصراف",
+    save: "ذخیره",
+    apply: "اعمال",
+    review_changes: "بازبینی تغییرات",
+    create_winner: "ساخت تانل با برنده",
+    copy_masked: "کپی گزارش ماسک‌شده"
+  },
+  en: {
+    login_title: "Sign in to Raah-Daro",
+    login_sub: "Secure zero-trust tunnel control",
+    username: "Username",
+    password: "Password",
+    totp_opt: "2FA Code (optional)",
+    sign_in: "Sign in",
+    logout: "Sign out",
+    nav_dashboard: "Dashboard",
+    nav_tunnels: "Tunnels",
+    nav_test: "Connection Test",
+    nav_settings: "Settings & Doctor",
+    offline: "Offline",
+    online: "Online",
+    quick_actions: "Quick Actions",
+    new_tunnel: "+ New Tunnel",
+    import_rd: "Import rd://",
+    refresh: "Refresh",
+    run_conn_test: "Run Connection Test",
+    run_doctor: "Run Doctor",
+    tunnels_summary: "Tunnels Summary",
+    active_tunnels: "Active Tunnels",
+    live_throughput: "Live Throughput",
+    avg_rtt: "Avg RTT",
+    daemon_status: "Daemon Status",
+    host_iran: "Host on Iran (Coordinator)",
+    iran_pub_ip: "Iran Public IP (optional)",
+    start_test: "Start Test",
+    stop_test: "Stop",
+    join_kharej: "Join from Kharej",
+    join_code_label: "Test Code (RD-TEST1|...)",
+    join_test: "Join & Sync",
+    tab_doctor: "Doctor",
+    tab_proxy: "Local Proxy",
+    tab_access: "Access & Security",
+    tab_system: "Backup & System",
+    no_tunnels: "No tunnels configured yet.",
+    share_qr: "Share rd://",
+    edit: "Edit",
+    enable: "Start",
+    disable: "Stop",
+    del: "Delete",
+    copy: "Copy",
+    copied: "Copied",
+    cancel: "Cancel",
+    save: "Save",
+    apply: "Apply",
+    review_changes: "Review Changes",
+    create_winner: "Create Tunnel with Winner",
+    copy_masked: "Copy Masked Report"
+  }
+};
+
+const TRANSPORTS = [
+  "tcp-tls", "wss-tls", "h2-tls", "split-http", "quic",
+  "udp-obfs", "wg-udp", "asymmetric-quic", "dnstt", "icmp", "l3"
+];
+
+const state = {
+  lang: localStorage.getItem("rd_lang") || "fa",
+  view: "dashboard",
+  subtab: "doctor",
+  status: null,
+  tunnels: [],
+  coordSnap: null,
+  sse: null,
+  pollTimer: null
+};
+
+function t(key) {
+  return (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+}
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function clear(node) {
+  while (node && node.firstChild) {
+    node.removeChild(node.firstChild);
+  }
+}
+
+function h(tag, attrs) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    Object.keys(attrs).forEach(function (k) {
+      const v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === "text") node.textContent = String(v);
+      else if (k === "class") node.className = v;
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (v === true) node.setAttribute(k, "");
+      else node.setAttribute(k, String(v));
+    });
+  }
+  for (let i = 2; i < arguments.length; i++) {
+    const child = arguments[i];
+    if (child === null || child === undefined || child === false) continue;
+    if (Array.isArray(child)) {
+      child.forEach(function (c) {
+        if (c) node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+      });
+    } else {
+      node.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
+    }
+  }
+  return node;
+}
+
+function toast(msg, kind) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast";
+  el.style.borderColor = kind === "err" ? "rgba(239,68,68,0.5)" : "rgba(16,185,129,0.5)";
+  el.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function () { el.classList.add("hidden"); }, 3000);
+}
+
+async function api(path, opts) {
+  const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
+  if (o.body && typeof o.body === "object") {
+    o.headers["Content-Type"] = "application/json";
+    o.body = JSON.stringify(o.body);
+  }
+  const res = await fetch(path.replace(/^\//, ""), o);
+  let data = null;
+  try { data = await res.json(); } catch (_) { data = null; }
+  if (!res.ok) {
+    throw new Error((data && data.error) || ("HTTP " + res.status));
+  }
+  return data;
+}
+
+function fmtBytes(b) {
+  const n = Number(b) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + " GB";
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + " MB";
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + " KB";
+  return n + " B";
+}
+
+function fmtUptime(sec) {
+  const s = Math.floor(Number(sec) || 0);
+  if (s <= 0) return "—";
+  const d = Math.floor(s / 86400);
+  const hh = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + "d " + hh + "h";
+  if (hh > 0) return hh + "h " + m + "m";
+  return m + "m";
+}
+
+function copyText(str) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).then(function () { toast(t("copied")); }).catch(function () { toast(str); });
+  } else {
+    toast(t("copied"));
+  }
+}
+
+function openModal(title, bodyNodes, footNodes) {
+  $("modal-title").textContent = title;
+  const mb = $("modal-body");
+  const mf = $("modal-foot");
+  clear(mb);
+  clear(mf);
+  (bodyNodes || []).forEach(function (n) { if (n) mb.appendChild(n); });
+  (footNodes || []).forEach(function (n) { if (n) mf.appendChild(n); });
+  $("modal-backdrop").classList.remove("hidden");
+}
+
+function closeModal() {
+  $("modal-backdrop").classList.add("hidden");
+}
+
+function pillClass(st) {
+  const s = String(st || "").toLowerCase();
+  if (s === "up" || s === "ok" || s === "pass" || s === "connected" || s === "active") return "pill pill-emerald";
+  if (s === "connecting" || s === "unstable" || s === "warn") return "pill pill-amber";
+  if (s === "testing" || s === "info" || s === "skipped") return "pill pill-cyan";
+  return "pill pill-off";
+}
+
+function defaultPort(proto) {
+  const map = { "tcp-tls": 19443, "wss-tls": 19444, "quic": 19445, "h2-tls": 19446, "udp-obfs": 19447, "split-http": 19448, "wg-udp": 19449, "asymmetric-quic": 19450, "icmp": 19451, "dnstt": 5353, "l3": 19443 };
+  return map[proto] || 19443;
+}
+
+function buildEndpoint(proto, host, port) {
+  const hp = host + ":" + port;
+  if (proto === "wss-tls") return "wss://" + hp + "/rd-ws";
+  if (proto === "h2-tls") return "h2://" + hp;
+  if (proto === "split-http") return "split-http://" + hp + "/api/v1/stream";
+  if (proto === "dnstt") return "dnstt://" + hp + "/t.example.com";
+  if (proto === "tcp-tls" || proto === "l3") return hp;
+  return proto + "://" + hp;
+}

@@ -107,3 +107,41 @@ func TestV2APIContractAndLegacyRemoved(t *testing.T) {
 		t.Fatalf("DELETE tunnel status=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+func TestListTunnelsV2MergesLiveTelemetry(t *testing.T) {
+	dir := t.TempDir()
+	backend := newFakeInteractiveBackend()
+	srv, err := NewServer(Config{
+		DataDir:        dir,
+		ListenAddr:     "127.0.0.1:0",
+		Backend:        backend,
+		ControlBackend: backend,
+		TLSMode:        TLSModeOff,
+		EnableControls: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.buildMux()
+
+	body := `{"name":"telem-demo","direction":"reverse","endpoint":"0.0.0.0:19443","preset":"balance","quota_gb":10}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/tunnels", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST tunnel status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/tunnels", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET tunnels status=%d body=%s", w.Code, w.Body.String())
+	}
+	raw := w.Body.String()
+	for _, field := range []string{`"state"`, `"rtt"`, `"jitter"`, `"loss"`, `"retransmit_pct"`, `"up"`, `"down"`, `"used_bytes"`, `"quota_gb"`, `"uptime_sec"`, `"protocol"`} {
+		if !strings.Contains(raw, field) {
+			t.Fatalf("GET /api/v1/tunnels missing live telemetry field %s in: %s", field, raw)
+		}
+	}
+}

@@ -13,8 +13,42 @@ import (
 	"raah-daro/internal/localproxy"
 	"raah-daro/internal/managed"
 	"raah-daro/internal/setuplink"
+	"raah-daro/internal/transport"
 	"raah-daro/internal/tunnels"
 )
+
+// TunnelView merges a tunnels.yaml profile with live runtime telemetry from the daemon.
+type TunnelView struct {
+	Name          string            `json:"name"`
+	Peer          string            `json:"peer_id"`
+	Enabled       bool              `json:"enabled"`
+	Direction     string            `json:"direction"`
+	Endpoint      string            `json:"endpoint"`
+	Protocol      string            `json:"protocol"`
+	Mode          string            `json:"mode,omitempty"`
+	WireProfile   string            `json:"wire_profile,omitempty"`
+	Preset        string            `json:"preset,omitempty"`
+	QuotaGB       float64           `json:"quota_gb"`
+	MSS           int               `json:"tcp_mss_clamp,omitempty"`
+	TunName       string            `json:"tun_name,omitempty"`
+	TunCIDR       string            `json:"tun_cidr,omitempty"`
+	PeerCIDR      string            `json:"peer_cidr,omitempty"`
+	MTU           int               `json:"mtu,omitempty"`
+	Mappings      []tunnels.Mapping `json:"mappings,omitempty"`
+	State         string            `json:"state"`
+	PeerIP        string            `json:"peer_ip,omitempty"`
+	RTT           float64           `json:"rtt"`
+	Jitter        float64           `json:"jitter"`
+	Loss          float64           `json:"loss"`
+	RetransmitPct float64           `json:"retransmit_pct"`
+	Up            float64           `json:"up"`
+	Down          float64           `json:"down"`
+	UsedBytes     uint64            `json:"used_bytes"`
+	LimitReached  bool              `json:"limit_reached"`
+	UptimeSec     int64             `json:"uptime_sec"`
+	Connections   int64             `json:"connections"`
+	Paths         int               `json:"paths"`
+}
 
 // handleTunnelsCollection serves GET /api/v1/tunnels and POST /api/v1/tunnels (with ?dry_run=true).
 func (s *Server) handleTunnelsCollection(w http.ResponseWriter, r *http.Request) {
@@ -147,24 +181,98 @@ func (s *Server) handleTunnelsSubroute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listTunnelsV2(ctx context.Context) (any, error) {
+	var rev string
+	var profiles []tunnels.Profile
 	if s.cfg.DataDir != "" {
-		f, rev, _, err := tunnels.ReadProfiles(filepath.Join(s.cfg.DataDir, "tunnels.yaml"))
+		f, r, _, err := tunnels.ReadProfiles(filepath.Join(s.cfg.DataDir, "tunnels.yaml"))
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"revision": rev, "tunnels": f.Tunnels}, nil
-	}
-	b, ok := s.cfg.Backend.(interface {
+		rev, profiles = r, f.Tunnels
+	} else if b, ok := s.cfg.Backend.(interface {
 		Manage(context.Context, managed.Request) (managed.Response, error)
-	})
-	if !ok {
-		return map[string]any{"revision": "empty", "tunnels": []tunnels.Profile{}}, nil
+	}); ok {
+		v, err := b.Manage(ctx, managed.Request{Action: "list"})
+		if err != nil {
+			return nil, err
+		}
+		rev, profiles = v.Revision, v.Profiles
+	} else {
+		return map[string]any{"revision": "empty", "tunnels": []TunnelView{}}, nil
 	}
-	v, err := b.Manage(ctx, managed.Request{Action: "list"})
-	if err != nil {
-		return nil, err
+
+	liveByName := make(map[string]tunnels.Status)
+	daemonOnline := false
+	if s.cfg.Backend != nil {
+		if st, err := s.cfg.Backend.GetStatus(ctx); err == nil {
+			daemonOnline = st.DaemonRunning
+			for _, row := range st.Profiles {
+				liveByName[strings.ToLower(row.Name)] = row
+			}
+		}
 	}
-	return map[string]any{"revision": v.Revision, "tunnels": v.Profiles}, nil
+
+	views := make([]TunnelView, 0, len(profiles))
+	for _, p := range profiles {
+		ep, _ := transport.ParseEndpoint(p.Endpoint)
+		carrier := ep.Carrier
+		if carrier == "" {
+			carrier = "tcp-tls"
+		}
+		enabled := p.Enabled == nil || *p.Enabled
+		state := "OFF"
+		if enabled {
+			if daemonOnline {
+				state = "CONNECTING"
+			} else {
+				state = "OFF"
+			}
+		}
+		tv := TunnelView{
+			Name:        p.Name,
+			Peer:        p.Peer,
+			Enabled:     enabled,
+			Direction:   p.Direction,
+			Endpoint:    p.Endpoint,
+			Protocol:    carrier,
+			Mode:        p.Mode,
+			WireProfile: p.WireProfile,
+			Preset:      p.Preset,
+			QuotaGB:     p.QuotaGB,
+			MSS:         p.MSS,
+			TunName:     p.TunName,
+			TunCIDR:     p.TunCIDR,
+			PeerCIDR:    p.PeerCIDR,
+			MTU:         p.MTU,
+			Mappings:    p.Mappings,
+			State:       state,
+		}
+		if live, ok := liveByName[strings.ToLower(p.Name)]; ok {
+			if live.State != "" {
+				tv.State = strings.ToUpper(live.State)
+			}
+			if live.Protocol != "" {
+				tv.Protocol = live.Protocol
+			}
+			tv.PeerIP = live.PeerIP
+			tv.RTT = live.RTT
+			tv.Jitter = live.Jitter
+			tv.Loss = live.Loss
+			tv.RetransmitPct = live.RetransmitPct
+			tv.Up = live.Up
+			tv.Down = live.Down
+			tv.UsedBytes = live.UsedBytes
+			tv.LimitReached = live.LimitReached
+			tv.UptimeSec = live.UptimeSec
+			tv.Connections = live.Connections
+			tv.Paths = live.Paths
+			if live.QuotaGB > 0 {
+				tv.QuotaGB = live.QuotaGB
+			}
+		}
+		views = append(views, tv)
+	}
+	return map[string]any{"revision": rev, "daemon_running": daemonOnline, "tunnels": views}, nil
 }
 
 func (s *Server) getTunnelByName(ctx context.Context, name string) (tunnels.Profile, error) {

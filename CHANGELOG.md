@@ -2,6 +2,21 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## v2.0.0 — Clean-Slate Rebuild (Unified Engine, 5-File CLI & Featherweight 49 KiB Web Panel)
+
+### Highlights
+- **Purged 22,800+ net lines of legacy UI/config debt** across Phases 1–3 (`v2.0.0-alpha.1` -> `v2.0.0-alpha.2` -> `v2.0.0`), keeping all **10 transports + `l3tun` + Ed25519 mTLS 1.3** core intact.
+- **Single Source of Truth (`tunnels.yaml`) & Unified Setup Link (`rd://...`)**: Atomic validation, `.bak` backup, `RestoreBackup`, `DiffProfile`, daemon-hosted TLS 1.3 bootstrap RPC (`ensure_bootstrap`) with path-normalized hot-reload, real `VerifyTunnelHandshake` root-cause diagnostics, and standalone non-destructive `rd migrate`.
+- **Clean 5-File Terminal CLI (`sudo rd`)**: Distinct amber/emerald/cyan identity with compact 3-line status strip, 3-entry main menu (`[1] Setup Iran`, `[2] Setup Kharej`, `[3] Manage`), flat operational submenu, role-aware Tunnels manager, `rd doctor --mask`, and in-place ANSI `CoordinatorRenderer` (zero duplicate table spam).
+- **Brand-New Featherweight Offline-Safe Web Panel (`49.32 KiB` HTML+CSS+JS)**:
+  - Distinct obsidian/carbon aesthetic (`#0B0D12` / `#131720`) with Amber (`#F59E0B`), Emerald (`#10B981`), and Cyan (`#06B6D4`) signal accents.
+  - 100% self-hosted (`vazirmatn.woff2`, zero external CDNs), flawless Persian RTL / English LTR toggle, desktop sidebar + mobile bottom bar, zero `innerHTML`, zero orphaned DOM IDs.
+  - Live-enriched `GET /api/v1/tunnels` merging `tunnels.yaml` profiles with runtime telemetry (`state`, `peer_ip`, `rtt`, `jitter`, `loss`, `retransmit_pct`, `up`, `down`, `used_bytes`, `quota_gb`, `uptime_sec`).
+  - 4 clean views: **Dashboard**, **Tunnels** (card-first grid, `+ New Tunnel`, `Import rd://` w/ live handshake badge, `Share rd:// & QR`, `Edit` w/ `dry_run=true` diff review modal, Start/Stop, Delete), **Connection Test** (Iran coordinator + Kharej join + SSE dual Reverse/Direct tables + `BEST SETTINGS` winner pre-fill), and **Settings & Doctor** (Doctor w/ masked copy, Local Proxy, Access & Security, Backup & System).
+
+### Verified
+- Added `TestListTunnelsV2MergesLiveTelemetry`, `TestNoOrphanedDOMIDs`, `TestNoLegacyOrExternalCDNInStatic`, and zero-`innerHTML` enforcement in `web/web_test.go`.
+
 ## v2.0.0-alpha.2 — Phase 2: Clean-Slate Terminal CLI (`sudo rd`) with Distinct Raah-Daro Identity
 
 ### Removed

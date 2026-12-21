@@ -19,7 +19,7 @@ import (
 	"raah-daro/internal/bot"
 	"raah-daro/internal/forwarder"
 	"raah-daro/internal/logs"
-	"raah-daro/internal/panel"
+	"raah-daro/internal/panelfiles"
 	"raah-daro/internal/peer"
 	"raah-daro/internal/policy"
 	"raah-daro/internal/store"
@@ -35,6 +35,7 @@ const (
 
 	maxArchiveReadBytes  = 64 << 20
 	maxMemberBytes       = 16 << 20
+	maxManifestBytes     = 64 << 10
 	daemonSockFileName   = "raah-daro.sock"
 	preRestoreSubdirName = "backups"
 )
@@ -114,9 +115,9 @@ var trackedNodeFiles = []nodeFileTemplate{
 	{name: policy.PolicyFileName, mode: 0600},
 	{name: bot.BotConfigFileName, mode: 0600},
 	{name: bot.BotQueueFileName, mode: 0600},
-	{name: panel.PanelConfigFileName, mode: 0600},
-	{name: panel.PanelCertFileName, mode: 0644},
-	{name: panel.PanelKeyFileName, mode: 0600},
+	{name: panelfiles.Config, mode: 0600},
+	{name: panelfiles.Cert, mode: 0644},
+	{name: panelfiles.Key, mode: 0600},
 }
 
 // Create packages critical node configuration, keys, peer pins, mappings, policy, and bot state
@@ -318,13 +319,18 @@ func readAndVerifyArchive(archivePath, passphrase string) (*decodedArchive, erro
 		gzPayload = dec
 	}
 
-	gzr, err := gzip.NewReader(bytes.NewReader(gzPayload))
+	compressed := bytes.NewReader(gzPayload)
+	gzr, err := gzip.NewReader(compressed)
 	if err != nil {
 		return nil, fmt.Errorf("invalid backup gzip payload: %w", err)
 	}
 	defer gzr.Close()
 
-	tr := tar.NewReader(gzr)
+	// Bound the entire stream, including hidden tar metadata. Allow every
+	// tracked file at its maximum size plus the manifest and tar framing.
+	gzr.Multistream(false)
+	limited := &io.LimitedReader{R: gzr, N: int64(len(trackedNodeFiles))*maxMemberBytes + maxManifestBytes + (1 << 20)}
+	tr := tar.NewReader(limited)
 	files := make(map[string][]byte)
 	var manifestBytes []byte
 
@@ -339,26 +345,21 @@ func readAndVerifyArchive(archivePath, passphrase string) (*decodedArchive, erro
 		if hdr.Typeflag != tar.TypeReg {
 			return nil, fmt.Errorf("backup contains unsafe non-regular entry %q", hdr.Name)
 		}
-		cleanName := filepath.ToSlash(filepath.Clean(hdr.Name))
-		if cleanName == "." || cleanName == ".." || strings.HasPrefix(cleanName, "/") || strings.Contains(cleanName, "/") {
-			return nil, fmt.Errorf("backup contains unsafe member path %q", hdr.Name)
-		}
+		// Match literal names. Cleaning first would accept aliases like x/../node.json.
+		cleanName := hdr.Name
 		if !isAllowedMemberName(cleanName) {
 			return nil, fmt.Errorf("backup contains unexpected entry %q", cleanName)
 		}
-		if hdr.Size < 0 || hdr.Size > maxMemberBytes {
+		if hdr.Size < 0 || hdr.Size > maxMemberBytes || (cleanName == ManifestFileName && hdr.Size > maxManifestBytes) {
 			return nil, fmt.Errorf("backup member %q has invalid size %d", cleanName, hdr.Size)
 		}
 
-		data, rerr := io.ReadAll(io.LimitReader(tr, maxMemberBytes+1))
-		if rerr != nil {
-			return nil, fmt.Errorf("failed reading member %q: %w", cleanName, rerr)
-		}
-		if int64(len(data)) != hdr.Size {
-			return nil, fmt.Errorf("truncated backup member %q", cleanName)
-		}
 		if _, dup := files[cleanName]; dup || (cleanName == ManifestFileName && manifestBytes != nil) {
 			return nil, fmt.Errorf("duplicate member %q in backup archive", cleanName)
+		}
+		data := make([]byte, hdr.Size)
+		if _, err := io.ReadFull(tr, data); err != nil {
+			return nil, fmt.Errorf("failed reading member %q: %w", cleanName, err)
 		}
 		if cleanName == ManifestFileName {
 			manifestBytes = data
@@ -367,6 +368,10 @@ func readAndVerifyArchive(archivePath, passphrase string) (*decodedArchive, erro
 		}
 	}
 
+	// tar EOF can precede validation of the gzip CRC and footer.
+	if n, err := io.Copy(io.Discard, limited); err != nil || n != 0 || limited.N == 0 || compressed.Len() != 0 {
+		return nil, errors.New("invalid backup gzip trailer or unexpected trailing data")
+	}
 	if len(manifestBytes) == 0 {
 		return nil, fmt.Errorf("backup archive is missing required %s", ManifestFileName)
 	}
@@ -378,11 +383,16 @@ func readAndVerifyArchive(archivePath, passphrase string) (*decodedArchive, erro
 	if manifest.Version != ArchiveFormatVersion {
 		return nil, fmt.Errorf("unsupported backup manifest version %d", manifest.Version)
 	}
-	if len(manifest.Files) != len(files) {
+	if len(files) == 0 || len(manifest.Files) != len(files) {
 		return nil, fmt.Errorf("backup member count mismatch: manifest=%d actual=%d", len(manifest.Files), len(files))
 	}
 
+	seen := make(map[string]bool, len(files))
 	for _, spec := range manifest.Files {
+		if seen[spec.Name] {
+			return nil, fmt.Errorf("duplicate manifest entry %q", spec.Name)
+		}
+		seen[spec.Name] = true
 		body, ok := files[spec.Name]
 		if !ok {
 			return nil, fmt.Errorf("backup missing declared file %s", spec.Name)

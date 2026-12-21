@@ -1,5 +1,16 @@
 # Panel account security
 
+## Backups and system status
+
+**Settings → Backup & System** shows the panel host platform, logical CPU count, panel and daemon versions, and the systemd state of the daemon, panel and bot. Unknown means the service manager did not report a state. The daemon badge uses the daemon API independently.
+
+Use HTTPS or localhost. Backup operations require an authenticated browser session, enabled management controls and a configured node directory. The panel handles one archive at a time. It uses private temporary storage and removes the working directory after the request.
+
+- **Create and download** requires a complete node identity. Choose a separate passphrase of at least 12 characters, confirm it and enter the current panel password if configured. The server creates the encrypted CLI-compatible RDBK2 archive. The browser checks its SHA-256 digest before starting the download. Store the passphrase separately. The archive contains sensitive material including the node private key and any tracked bot and panel configuration. It is a configuration backup, not a disk image.
+- **Verify and preview** uploads the encrypted archive and its passphrase to the panel. The limit is 64 MiB. Verification checks encryption, archive structure and file digests. Review the source node and the list of new, existing or blocked files. A different node ID triggers a warning when the daemon reports its ID. Existing regular files are marked for replacement even if their contents match. The preview neither writes node files nor runs a restore. It does not guarantee that a live restore can proceed.
+
+Actual restoration remains a separate CLI operation. Keep the original archive until you have verified recovery in an isolated directory.
+
 ## Telegram alerts
 
 Open **Settings → Alerts** to configure the bot. Only add trusted chat IDs. They also authorize bot commands. Leave the token blank to keep an existing one. If the panel uses `RAAH_DARO_BOT_TOKEN`, supply it separately to the bot service. The panel does not copy this override to disk. To change an API destination through the configuration API, supply an explicit token without an environment override.

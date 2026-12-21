@@ -434,6 +434,6 @@ async function renderSettings() {
   }
   try {
     if(state.subtab==="alerts") await (await import("./alerts.js")).alerts({api,fa,h,field,pair,action},box);
-    else await (await import("./system.js")).system({api,h,pillClass,action,toast,renderSettings},box);
+    else await (await import("./system.js")).system({api,apiURL,h,fa,field,pair,fmtBytes,pillClass,action,toast,renderSettings},box);
   } catch(e) { box.textContent=e.message; }
 }

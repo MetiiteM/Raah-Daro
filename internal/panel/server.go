@@ -210,6 +210,7 @@ type Server struct {
 	passkeys       []PanelPasskey
 	sessionKey     []byte
 	sessions       sessionRegistry
+	backupMu       sync.Mutex
 
 	activeCert atomic.Pointer[tls.Certificate]
 
@@ -607,6 +608,9 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/test/stop", s.handleControlAPI(s.coordinatorStop))
 	mux.HandleFunc("/api/v1/test/stream", s.handleCoordinatorStream)
 	mux.HandleFunc("/api/v1/system/capabilities", s.handleSystemCapabilities)
+	mux.HandleFunc("/api/v1/system/overview", s.handleSystemOverview)
+	mux.HandleFunc("/api/v1/system/backup", s.handleArchive)
+	mux.HandleFunc("/api/v1/system/preview", s.handleArchive)
 
 	// Speed & Bandwidth test endpoints
 	mux.HandleFunc("/api/v1/speedtest/ping", s.handleSpeedtestPing)

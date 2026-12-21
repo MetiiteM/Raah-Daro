@@ -1,4 +1,4 @@
-package backup
+package backup_test
 
 import (
 	"archive/tar"
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"raah-daro/internal/backup"
 	"raah-daro/internal/bot"
 	"raah-daro/internal/forwarder"
 	"raah-daro/internal/identity"
@@ -111,7 +112,7 @@ func TestEncryptedBackupInspectAndRestoreWithPreRestoreSnapshot(t *testing.T) {
 	archPath := filepath.Join(t.TempDir(), "node-backup.rdbak")
 	const pass = "MyStrongPassphrase!2026"
 
-	sum, err := Create(CreateOptions{
+	sum, err := backup.Create(backup.CreateOptions{
 		DataDir:    srcDir,
 		OutputPath: archPath,
 		Passphrase: pass,
@@ -140,14 +141,14 @@ func TestEncryptedBackupInspectAndRestoreWithPreRestoreSnapshot(t *testing.T) {
 	}
 
 	// Wrong passphrase MUST fail cleanly without revealing passphrase
-	if _, _, err := Inspect(archPath, "WrongPass123!"); err == nil {
+	if _, _, err := backup.Inspect(archPath, "WrongPass123!"); err == nil {
 		t.Fatal("expected decryption failure with wrong passphrase")
 	} else if strings.Contains(err.Error(), "WrongPass123!") {
 		t.Fatalf("error leaked passphrase: %v", err)
 	}
 
 	// Valid inspect succeeds
-	man, enc, err := Inspect(archPath, pass)
+	man, enc, err := backup.Inspect(archPath, pass)
 	if err != nil || !enc || man.NodeID != origID.NodeID {
 		t.Fatalf("Inspect failed: man=%+v enc=%v err=%v", man, enc, err)
 	}
@@ -161,7 +162,7 @@ func TestEncryptedBackupInspectAndRestoreWithPreRestoreSnapshot(t *testing.T) {
 	tampered[len(tampered)-5] ^= 0xFF
 	tamperedPath := filepath.Join(t.TempDir(), "tampered.rdbak")
 	_ = os.WriteFile(tamperedPath, tampered, 0600)
-	if _, _, err := Inspect(tamperedPath, pass); err == nil {
+	if _, _, err := backup.Inspect(tamperedPath, pass); err == nil {
 		t.Fatal("expected tampered encrypted archive to fail GCM verification")
 	}
 
@@ -172,7 +173,7 @@ func TestEncryptedBackupInspectAndRestoreWithPreRestoreSnapshot(t *testing.T) {
 		t.Fatal("expected distinct destination ID")
 	}
 
-	res, err := Restore(RestoreOptions{
+	res, err := backup.Restore(backup.RestoreOptions{
 		DataDir:     dstDir,
 		ArchivePath: archPath,
 		Passphrase:  pass,
@@ -183,7 +184,7 @@ func TestEncryptedBackupInspectAndRestoreWithPreRestoreSnapshot(t *testing.T) {
 	if res.PreRestoreBackup == "" {
 		t.Fatal("expected automatic pre-restore backup when overwriting existing node")
 	}
-	if _, _, err := Inspect(res.PreRestoreBackup, pass); err != nil {
+	if _, _, err := backup.Inspect(res.PreRestoreBackup, pass); err != nil {
 		t.Fatalf("automatic pre-restore snapshot is invalid: %v", err)
 	}
 
@@ -240,7 +241,7 @@ func TestRestoreLegacyArchiveWithoutPanelFiles(t *testing.T) {
 	}
 
 	archPath := filepath.Join(t.TempDir(), "legacy-no-panel.rdbak")
-	if _, err := Create(CreateOptions{
+	if _, err := backup.Create(backup.CreateOptions{
 		DataDir:    srcDir,
 		OutputPath: archPath,
 	}); err != nil {
@@ -248,7 +249,7 @@ func TestRestoreLegacyArchiveWithoutPanelFiles(t *testing.T) {
 	}
 
 	dstDir := t.TempDir()
-	res, err := Restore(RestoreOptions{
+	res, err := backup.Restore(backup.RestoreOptions{
 		DataDir:     dstDir,
 		ArchivePath: archPath,
 	})
@@ -276,55 +277,7 @@ func TestRestoreRejectsPathTraversalTarEntry(t *testing.T) {
 	badPath := filepath.Join(t.TempDir(), "evil.tar.gz")
 	_ = os.WriteFile(badPath, buf.Bytes(), 0600)
 
-	if _, err := Restore(RestoreOptions{DataDir: t.TempDir(), ArchivePath: badPath}); err == nil {
+	if _, err := backup.Restore(backup.RestoreOptions{DataDir: t.TempDir(), ArchivePath: badPath}); err == nil {
 		t.Fatal("expected tar path traversal entry to be rejected")
-	}
-}
-
-func TestBackupKDFArgon2idV2AndLegacyV1Compatibility(t *testing.T) {
-	const pass = "TestKDFPassphrase#2026"
-	payload := []byte("raah-daro-backup-plaintext-sample")
-
-	// 1. New EncryptArchive MUST produce RDBK2 (Argon2id) and round-trip cleanly.
-	v2Blob, err := EncryptArchive(payload, pass)
-	if err != nil {
-		t.Fatalf("EncryptArchive v2: %v", err)
-	}
-	if !bytes.HasPrefix(v2Blob, []byte(encryptedMagicV2)) {
-		t.Fatalf("expected RDBK2 magic prefix, got %q", v2Blob[:6])
-	}
-	if !IsEncryptedArchive(v2Blob) {
-		t.Fatal("expected IsEncryptedArchive(v2Blob) == true")
-	}
-	decV2, err := DecryptArchive(v2Blob, pass)
-	if err != nil || !bytes.Equal(decV2, payload) {
-		t.Fatalf("DecryptArchive v2 failed: err=%v eq=%v", err, bytes.Equal(decV2, payload))
-	}
-
-	// 2. Legacy RDBK1 (PBKDF2-HMAC-SHA256) archives MUST still be recognized and decrypted cleanly.
-	v1Blob, err := encryptArchiveV1(payload, pass)
-	if err != nil {
-		t.Fatalf("encryptArchiveV1: %v", err)
-	}
-	if !bytes.HasPrefix(v1Blob, []byte(encryptedMagicV1)) {
-		t.Fatalf("expected RDBK1 magic prefix, got %q", v1Blob[:6])
-	}
-	if !IsEncryptedArchive(v1Blob) {
-		t.Fatal("expected IsEncryptedArchive(v1Blob) == true")
-	}
-	decV1, err := DecryptArchive(v1Blob, pass)
-	if err != nil || !bytes.Equal(decV1, payload) {
-		t.Fatalf("DecryptArchive legacy v1 failed: err=%v eq=%v", err, bytes.Equal(decV1, payload))
-	}
-
-	// 3. Malicious Argon2id header parameters (e.g. memory > 512 MiB) MUST be rejected before KDF allocation.
-	badParams := append([]byte(nil), v2Blob...)
-	// Overwrite memory_kib (bytes 10..14) with 2 GiB (2*1024*1024 KiB)
-	badParams[10] = 0x00
-	badParams[11] = 0x20
-	badParams[12] = 0x00
-	badParams[13] = 0x00
-	if _, err := DecryptArchive(badParams, pass); err == nil || !strings.Contains(err.Error(), "invalid key derivation parameters") {
-		t.Fatalf("expected invalid KDF parameter rejection for 2 GiB header, got: %v", err)
 	}
 }

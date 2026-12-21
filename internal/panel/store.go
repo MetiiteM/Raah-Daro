@@ -25,13 +25,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"raah-daro/internal/panelfiles"
 )
 
 const (
-	PanelConfigFileName       = "panel-config.json"
+	PanelConfigFileName       = panelfiles.Config
 	PanelConfigBackupFileName = "panel-config.json.bak"
-	PanelCertFileName         = "panel-cert.pem"
-	PanelKeyFileName          = "panel-key.pem"
+	PanelCertFileName         = panelfiles.Cert
+	PanelKeyFileName          = panelfiles.Key
 
 	passwordPBKDF2Iters = 210000
 	passwordSaltLen     = 16

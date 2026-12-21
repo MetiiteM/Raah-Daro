@@ -119,3 +119,6 @@ tr:last-child td{border-bottom:none}
 #monitor .pill{margin-inline-start:auto}
 .field[hidden],form[hidden]{display:none!important}
 #settings-body .form-stack{min-width:0;overflow-wrap:anywhere}
+.alert-choice{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}
+.alert-choice input{width:18px;height:18px;accent-color:var(--emerald)}
+.alert-choice:has(:checked){color:var(--emerald)}

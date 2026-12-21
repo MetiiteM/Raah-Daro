@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +60,7 @@ type Service struct {
 // NewService constructs an independent Telegram alert & read-only command bot service.
 func NewService(cfg Config, backend DaemonBackend, tg TelegramClient, queue *AlertQueue, logger *logs.Logger) (*Service, error) {
 	cfg = cfg.WithDefaults()
+	cfg.MutedEvents = slices.Clone(cfg.MutedEvents)
 	if err := cfg.ValidateRuntime(); err != nil {
 		return nil, err
 	}
@@ -212,6 +214,13 @@ func (s *Service) PollOnce(ctx context.Context) error {
 	return nil
 }
 
+func (s *Service) enqueue(alert QueuedAlert) error {
+	if slices.Contains(s.cfg.MutedEvents, alert.Key) {
+		return nil
+	}
+	return s.queue.Enqueue(alert)
+}
+
 func (s *Service) handleDaemonPollError(now time.Time, err error) {
 	safeErr := s.safeRedact(err.Error())
 
@@ -248,7 +257,7 @@ func (s *Service) handleDaemonPollError(now time.Time, err error) {
 		fmt.Fprintf(&b, "Last Peer Seen: %s\n", lastSeen)
 	}
 
-	if qErr := s.queue.Enqueue(QueuedAlert{
+	if qErr := s.enqueue(QueuedAlert{
 		Key:      "daemon_unreachable",
 		Severity: "critical",
 		Text:     b.String(),
@@ -292,7 +301,7 @@ func (s *Service) processDaemonSample(now time.Time, st *api.StatusResponse, evR
 		s.cooldowns["daemon_recovered"] = now
 		msg := fmt.Sprintf("🟢 Raah-Daro Daemon Online\nNode: %s (%s)\nPeer Reachable: %v\nActive Paths: %d/%d\nBest Path: %s (%.1f/100)",
 			st.NodeID, st.Role, st.PeerReachable, st.ActivePathsCount, st.MaxWarmPaths, orDash(st.BestPathID), st.BestPathScore)
-		_ = s.queue.Enqueue(QueuedAlert{
+		_ = s.enqueue(QueuedAlert{
 			Key:      "daemon_recovered",
 			Severity: "info",
 			Text:     msg,
@@ -320,17 +329,17 @@ func (s *Service) processDaemonSample(now time.Time, st *api.StatusResponse, evR
 			case core.EventAllPathsLost:
 				if up {
 					up = false
-					_ = s.queue.Enqueue(QueuedAlert{Key: "all_paths_lost", Severity: "critical", Text: formatAllPathsLostAlert(st, &ev, now)})
+					_ = s.enqueue(QueuedAlert{Key: "all_paths_lost", Severity: "critical", Text: formatAllPathsLostAlert(st, &ev, now)})
 				}
 			case core.EventPathsRecovered:
 				if !up {
 					up = true
-					_ = s.queue.Enqueue(QueuedAlert{Key: "paths_recovered", Severity: "info", Text: "🟢 Tunnel Recovered\nNode: " + st.NodeID + "\nActive Path: " + ev.PathID})
+					_ = s.enqueue(QueuedAlert{Key: "paths_recovered", Severity: "info", Text: "🟢 Tunnel Recovered\nNode: " + st.NodeID + "\nActive Path: " + ev.PathID})
 				}
 			case core.EventRouteSwitch:
 				if up && ev.FromPathID != "" && ev.ToPathID != "" && ev.FromPathID != ev.ToPathID && s.route != ev.ToPathID && s.shouldAllowAlertLocked("route_switch", false, now) {
 					s.cooldowns["route_switch"] = now
-					_ = s.queue.Enqueue(QueuedAlert{Key: "route_switch", Severity: "info", Text: fmt.Sprintf("Route switched on %s: %s → %s", st.NodeID, ev.FromPathID, ev.ToPathID)})
+					_ = s.enqueue(QueuedAlert{Key: "route_switch", Severity: "info", Text: fmt.Sprintf("Route switched on %s: %s → %s", st.NodeID, ev.FromPathID, ev.ToPathID)})
 				}
 				s.route = ev.ToPathID
 			}
@@ -341,7 +350,7 @@ func (s *Service) processDaemonSample(now time.Time, st *api.StatusResponse, evR
 	if up && !st.PeerReachable {
 		s.sentInitialUnreach = true
 		s.cooldowns["all_paths_lost"] = now
-		_ = s.queue.Enqueue(QueuedAlert{
+		_ = s.enqueue(QueuedAlert{
 			Key:      "all_paths_lost",
 			Severity: "critical",
 			Text:     formatAllPathsLostAlert(st, nil, now),
@@ -349,7 +358,7 @@ func (s *Service) processDaemonSample(now time.Time, st *api.StatusResponse, evR
 	} else if !up && st.PeerReachable {
 		s.sentInitialUnreach = false
 		s.cooldowns["paths_recovered"] = now
-		_ = s.queue.Enqueue(QueuedAlert{
+		_ = s.enqueue(QueuedAlert{
 			Key:      "paths_recovered",
 			Severity: "info",
 			Text: fmt.Sprintf("🟢 Tunnel Recovered\nNode: %s (%s)\nBest Path: %s (score=%.1f/100)\nActive Paths: %d\nTime: %s",
@@ -398,6 +407,14 @@ func (s *Service) FlushQueue(ctx context.Context) error {
 			return nil
 		}
 
+		// A queued alert may predate a configuration change.
+		if slices.Contains(s.cfg.MutedEvents, item.Key) {
+			if err := s.queue.Ack(item.ID); err != nil {
+				return err
+			}
+			delete(s.deliveredChat, item.ID)
+			continue
+		}
 		sentMap := s.deliveredChat[item.ID]
 		if sentMap == nil {
 			sentMap = make(map[int64]bool, len(s.cfg.AllowedChatIDs))

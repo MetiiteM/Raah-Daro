@@ -41,6 +41,7 @@ join_test: "اتصال و همگام‌سازی",
 tab_doctor: "عیب‌یابی (Doctor)",
 tab_proxy: "پروکسی محلی",
 tab_access: "دسترسی و امنیت",
+tab_alerts: "اعلان‌ها",
 tab_system: "بکاپ و سیستم",
 no_tunnels: "هیچ تونلی ثبت نشده است.",
 share_qr: "اشتراک rd://",
@@ -97,6 +98,7 @@ join_test: "Join & Sync",
 tab_doctor: "Doctor",
 tab_proxy: "Local Proxy",
 tab_access: "Access & Security",
+tab_alerts: "Alerts",
 tab_system: "Backup & System",
 no_tunnels: "No tunnels configured yet.",
 share_qr: "Share rd://",
@@ -210,7 +212,7 @@ return base + String(path || "").replace(/^\//, "");
 async function api(path, opts) {
 const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
 const mutation = /^\/api\/v1\/tunnels\/(?:[^/]+\/)?link(?:\?|$)/.test(path) ||
-(!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !/^\/api\/v1\/(auth\/|panel\/(credentials$|totp\/|recovery\/|passkeys\/))/.test(path));
+(!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !/^\/api\/v1\/(auth\/|panel\/(credentials$|bot(?:\/(?:test|service))?$|totp\/|recovery\/|passkeys\/))/.test(path));
 if (mutation && state.access !== "access_write") throw new Error(t(state.access));
 if (o.body && typeof o.body === "object") {
 o.headers["Content-Type"] = "application/json";
@@ -692,26 +694,10 @@ try { await securityPanel(box); }
 catch(e) { box.textContent=e.message; }
 return;
 }
-let capRow = h("div", { class: "muted", text: "Checking CAP_NET_RAW…" });
 try {
-const cap = await api("/api/v1/system/capabilities");
-capRow = h("div", { class: "btn-row" },
-h("span", { class: pillClass(cap.enabled ? "ok" : "warn"), text: "CAP_NET_RAW: " + (cap.status || (cap.enabled ? "ENABLED" : "MISSING")) }),
-action("Enable CAP_NET_RAW (1-Click)", async () => {
-try {
-await api("/api/v1/system/capabilities", { method: "POST", body: {} });
-toast("CAP_NET_RAW enabled");
-renderSettings();
-} catch (e) { toast(e.message, "err"); }
-}, "amber btn-sm")
-);
-} catch (_) {}
-box.append(h("div", { class: "form-stack" },
-capRow,
-h("div", { class: "code-box", text: "sudo bash scripts/tune-linux-tunnel.sh" }),
-h("div", { class: "code-box", text: "sudo rd backup create --out /root/node.rdbak" }),
-h("div", { class: "code-box", text: "sudo journalctl -u raah-daro -n 50 --no-pager" })
-));
+if(state.subtab==="alerts") await (await import("./alerts.js")).alerts({api,fa,h,field,pair,action},box);
+else await (await import("./system.js")).system({api,h,pillClass,action,toast,renderSettings},box);
+} catch(e) { box.textContent=e.message; }
 }
 function applyLang() {
 const isFa = state.lang === "fa";

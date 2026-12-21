@@ -39,6 +39,7 @@ type Config struct {
 	PollInterval    time.Duration `json:"poll_interval"`
 	LongPollTimeout time.Duration `json:"long_poll_timeout"`
 	AlertCooldown   time.Duration `json:"alert_cooldown"`
+	MutedEvents     []string      `json:"muted_events,omitempty"`
 	QueueMaxItems   int           `json:"queue_max_items"`
 	RequestTimeout  time.Duration `json:"request_timeout"`
 	UpdatedAt       time.Time     `json:"updated_at,omitempty"`
@@ -100,9 +101,29 @@ func (c Config) WithDefaults() Config {
 	return c
 }
 
+// ValidateMutedEvents rejects typos instead of silently losing notifications.
+func ValidateMutedEvents(events []string) error {
+	seen := make(map[string]bool)
+	for _, key := range events {
+		switch key {
+		case "all_paths_lost", "paths_recovered", "daemon_unreachable", "daemon_recovered", "route_switch":
+		default:
+			return fmt.Errorf("unknown muted event %q", key)
+		}
+		if seen[key] {
+			return fmt.Errorf("duplicate muted event %q", key)
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
 // ValidateRuntime verifies all fields needed to safely run the bot process.
 func (c Config) ValidateRuntime() error {
 	cfg := c.WithDefaults()
+	if err := ValidateMutedEvents(cfg.MutedEvents); err != nil {
+		return err
+	}
 	if cfg.Version != 1 {
 		return fmt.Errorf("unsupported bot config version %d (expected 1)", cfg.Version)
 	}

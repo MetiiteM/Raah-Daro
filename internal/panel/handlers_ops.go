@@ -269,7 +269,15 @@ func (s *Server) handlePanelBot(w http.ResponseWriter, r *http.Request) {
 			hasConfig = true
 			if loaded, _, err := bot.LoadConfig(dataDir, ""); err == nil {
 				cfg = loaded
+			} else {
+				writeJSONError(w, 500, "Cannot read bot.yaml")
+				return
 			}
+		}
+		cfg = cfg.WithDefaults()
+		envToken := strings.TrimSpace(os.Getenv(bot.EnvBotToken)) != ""
+		if envToken {
+			cfg.BotToken = strings.TrimSpace(os.Getenv(bot.EnvBotToken))
 		}
 
 		serviceState := getSystemdServiceState("raah-daro-bot")
@@ -279,16 +287,20 @@ func (s *Server) handlePanelBot(w http.ResponseWriter, r *http.Request) {
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"has_config":       hasConfig,
-			"enabled":          cfg.Enabled,
-			"has_token":        strings.TrimSpace(cfg.BotToken) != "",
-			"token_masked":     maskBotToken(cfg.BotToken),
-			"allowed_chat_ids": cfg.AllowedChatIDs,
-			"api_base_url":     cfg.APIBaseURL,
-			"service_status":   serviceState,
-			"queue_count":      queueCount,
-			"config_file":      cfgPath,
-			"updated_at":       cfg.UpdatedAt,
+			"has_config":        hasConfig,
+			"environment_token": envToken,
+			"muted_events":      cfg.MutedEvents,
+			"cooldown_seconds":  cfg.AlertCooldown.Seconds(),
+			"can_edit":          strings.TrimSpace(dataDir) != "" && (s.cfgStore != nil || s.controlsEnabled()),
+			"enabled":           cfg.Enabled,
+			"has_token":         strings.TrimSpace(cfg.BotToken) != "",
+			"token_masked":      maskBotToken(cfg.BotToken),
+			"allowed_chat_ids":  cfg.AllowedChatIDs,
+			"api_base_url":      cfg.APIBaseURL,
+			"service_status":    serviceState,
+			"queue_count":       queueCount,
+			"config_file":       cfgPath,
+			"updated_at":        cfg.UpdatedAt,
 		})
 
 	case http.MethodPost:
@@ -303,19 +315,43 @@ func (s *Server) handlePanelBot(w http.ResponseWriter, r *http.Request) {
 		}
 
 		var req struct {
-			Enabled        bool    `json:"enabled"`
-			BotToken       string  `json:"bot_token"`
-			AllowedChatIDs []int64 `json:"allowed_chat_ids"`
-			APIBaseURL     string  `json:"api_base_url"`
-			RestartService bool    `json:"restart_service"`
+			Enabled        bool      `json:"enabled"`
+			BotToken       string    `json:"bot_token"`
+			AllowedChatIDs []int64   `json:"allowed_chat_ids"`
+			APIBaseURL     string    `json:"api_base_url"`
+			RestartService bool      `json:"restart_service"`
+			MutedEvents    *[]string `json:"muted_events"`
+			Cooldown       *int      `json:"cooldown_seconds"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "Invalid JSON body: "+err.Error())
 			return
 		}
 
-		// Load existing config to preserve token if not updating it
-		cfg, _, _ := bot.LoadConfig(dataDir, "")
+		// Read the file directly. Never copy an environment override into bot.yaml.
+		cfg := bot.DefaultConfig()
+		raw, err := os.ReadFile(bot.ConfigPath(dataDir))
+		if err == nil {
+			cfg, err = bot.UnmarshalYAML(raw)
+		}
+		if err != nil && !os.IsNotExist(err) {
+			writeJSONError(w, 500, "Cannot read bot.yaml")
+			return
+		}
+		if req.MutedEvents != nil {
+			if bot.ValidateMutedEvents(*req.MutedEvents) != nil {
+				writeJSONError(w, 400, "Invalid muted events")
+				return
+			}
+			cfg.MutedEvents = *req.MutedEvents
+		}
+		if req.Cooldown != nil {
+			if *req.Cooldown < 1 || *req.Cooldown > 86400 {
+				writeJSONError(w, 400, "Cooldown must be 1–86400 seconds")
+				return
+			}
+			cfg.AlertCooldown = time.Duration(*req.Cooldown) * time.Second
+		}
 		if strings.TrimSpace(req.BotToken) != "" {
 			cfg.BotToken = strings.TrimSpace(req.BotToken)
 		}
@@ -324,12 +360,26 @@ func (s *Server) handlePanelBot(w http.ResponseWriter, r *http.Request) {
 			cfg.AllowedChatIDs = req.AllowedChatIDs
 		}
 		if strings.TrimSpace(req.APIBaseURL) != "" {
-			cfg.APIBaseURL = strings.TrimSpace(req.APIBaseURL)
+			next := strings.TrimRight(strings.TrimSpace(req.APIBaseURL), "/")
+			// A destination change must never forward a saved or environment secret.
+			if next != cfg.WithDefaults().APIBaseURL && (strings.TrimSpace(os.Getenv(bot.EnvBotToken)) != "" || strings.TrimSpace(req.BotToken) == "") {
+				writeJSONError(w, 400, "Changing the API destination requires a new explicit token and no environment override")
+				return
+			}
+			cfg.APIBaseURL = next
 		} else if cfg.APIBaseURL == "" {
 			cfg.APIBaseURL = bot.DefaultAPIBaseURL
 		}
 		cfg.UpdatedAt = time.Now().UTC()
 		cfg.Source = "web-panel"
+		check := cfg
+		if token := strings.TrimSpace(os.Getenv(bot.EnvBotToken)); token != "" {
+			check.BotToken = token
+		}
+		if cfg.Enabled && check.ValidateRuntime() != nil {
+			writeJSONError(w, 400, "Check bot credentials, chat IDs and settings")
+			return
+		}
 
 		cfgPath := bot.ConfigPath(dataDir)
 		if err := bot.SaveConfig(cfgPath, cfg); err != nil {
@@ -385,7 +435,7 @@ func (s *Server) handlePanelBotTest(w http.ResponseWriter, r *http.Request) {
 
 	client, err := bot.NewHTTPTelegramClient(cfg.APIBaseURL, cfg.BotToken, 10*time.Second, 10*time.Second)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "خطا در ایجاد کلاینت تلگرام: "+err.Error())
+		writeJSONError(w, http.StatusBadRequest, "Invalid Telegram configuration")
 		return
 	}
 
@@ -408,7 +458,7 @@ func (s *Server) handlePanelBotTest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if deliveredCount == 0 && lastErr != nil {
-		writeJSONError(w, http.StatusBadGateway, "ارسال پیام به تلگرام ناموفق بود: "+lastErr.Error())
+		writeJSONError(w, http.StatusBadGateway, "Telegram delivery failed")
 		return
 	}
 

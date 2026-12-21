@@ -39,6 +39,7 @@ const I18N = {
     tab_doctor: "عیب‌یابی (Doctor)",
     tab_proxy: "پروکسی محلی",
     tab_access: "دسترسی و امنیت",
+    tab_alerts: "اعلان‌ها",
     tab_system: "بکاپ و سیستم",
     no_tunnels: "هیچ تونلی ثبت نشده است.",
     share_qr: "اشتراک rd://",
@@ -95,6 +96,7 @@ const I18N = {
     tab_doctor: "Doctor",
     tab_proxy: "Local Proxy",
     tab_access: "Access & Security",
+    tab_alerts: "Alerts",
     tab_system: "Backup & System",
     no_tunnels: "No tunnels configured yet.",
     share_qr: "Share rd://",
@@ -223,7 +225,7 @@ async function api(path, opts) {
   const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
   // Exporting a setup link can issue a one-time pairing code even on GET.
   const mutation = /^\/api\/v1\/tunnels\/(?:[^/]+\/)?link(?:\?|$)/.test(path) ||
-    (!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !/^\/api\/v1\/(auth\/|panel\/(credentials$|totp\/|recovery\/|passkeys\/))/.test(path));
+    (!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !/^\/api\/v1\/(auth\/|panel\/(credentials$|bot(?:\/(?:test|service))?$|totp\/|recovery\/|passkeys\/))/.test(path));
   if (mutation && state.access !== "access_write") throw new Error(t(state.access));
   if (o.body && typeof o.body === "object") {
     o.headers["Content-Type"] = "application/json";

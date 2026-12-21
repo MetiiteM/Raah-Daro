@@ -12,6 +12,9 @@ import (
 // MarshalYAML encodes Config into human-editable YAML with strict owner-only guidance comments.
 func MarshalYAML(cfg Config) ([]byte, error) {
 	c := cfg.WithDefaults()
+	if err := ValidateMutedEvents(c.MutedEvents); err != nil {
+		return nil, err
+	}
 	var b strings.Builder
 
 	b.WriteString("# Raah-Daro Independent Telegram Alert Bot Configuration (YAML, mode 0600)\n")
@@ -36,6 +39,9 @@ func MarshalYAML(cfg Config) ([]byte, error) {
 	fmt.Fprintf(&b, "poll_interval: %s\n", c.PollInterval.String())
 	fmt.Fprintf(&b, "long_poll_timeout: %s\n", c.LongPollTimeout.String())
 	fmt.Fprintf(&b, "alert_cooldown: %s\n", c.AlertCooldown.String())
+	if len(c.MutedEvents) > 0 {
+		fmt.Fprintf(&b, "muted_events: [%s]\n", strings.Join(c.MutedEvents, ", "))
+	}
 	fmt.Fprintf(&b, "queue_max_items: %d\n", c.QueueMaxItems)
 	fmt.Fprintf(&b, "request_timeout: %s\n", c.RequestTimeout.String())
 	if !c.UpdatedAt.IsZero() {
@@ -70,6 +76,9 @@ func UnmarshalYAML(data []byte) (Config, error) {
 	if trimSpace[0] == '{' {
 		var cfg Config
 		if err := json.Unmarshal(trimSpace, &cfg); err != nil {
+			return Config{}, err
+		}
+		if err := ValidateMutedEvents(cfg.MutedEvents); err != nil {
 			return Config{}, err
 		}
 		return cfg.WithDefaults(), nil
@@ -158,6 +167,18 @@ func UnmarshalYAML(data []byte) (Config, error) {
 			}
 			cfg.BotToken = v
 
+		case "muted_events":
+			if !strings.HasPrefix(valRaw, "[") || !strings.HasSuffix(valRaw, "]") {
+				return Config{}, fmt.Errorf("bot.yaml line %d: muted_events must be an inline list", t.lineNo)
+			}
+			items, err := parseInlineList(valRaw)
+			if err != nil || (strings.TrimSpace(valRaw[1:len(valRaw)-1]) != "" && len(items) != strings.Count(valRaw, ",")+1) {
+				return Config{}, fmt.Errorf("bot.yaml line %d: invalid muted_events list", t.lineNo)
+			}
+			if err := ValidateMutedEvents(items); err != nil {
+				return Config{}, fmt.Errorf("bot.yaml line %d: %w", t.lineNo, err)
+			}
+			cfg.MutedEvents = items
 		case "allowed_chat_ids":
 			if valRaw != "" {
 				if !strings.HasPrefix(valRaw, "[") || !strings.HasSuffix(valRaw, "]") {

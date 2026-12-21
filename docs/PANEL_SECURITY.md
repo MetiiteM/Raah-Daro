@@ -1,5 +1,13 @@
 # Panel account security
 
+## Telegram alerts
+
+Open **Settings → Alerts** to configure the bot. Only add trusted chat IDs. They also authorize bot commands. Leave the token blank to keep an existing one. If the panel uses `RAAH_DARO_BOT_TOKEN`, supply it separately to the bot service. The panel does not copy this override to disk. To change an API destination through the configuration API, supply an explicit token without an environment override.
+
+**Save settings** writes `bot.yaml`. **Send test** contacts every saved chat after confirmation, even when monitoring is disabled. The result counts requests accepted by the API. It does not confirm that someone read a message. Restart the bot to apply changes or stop it after disabling monitoring. These service actions require systemd permissions and affect only `raah-daro-bot`.
+
+All five events default to enabled. To mute selected events in YAML, use an inline list such as `muted_events: [route_switch]`. Other valid keys are `all_paths_lost`, `paths_recovered`, `daemon_unreachable` and `daemon_recovered`. Muted events are skipped when queued and discarded during queue delivery. The default `alert_cooldown: 30s` limits only route changes. The panel accepts 1–86400 seconds. The panel API preserves omitted preferences and accepts `muted_events: []` to unmute all events.
+
 Open **Settings → Access & Security**. Tunnel control permissions and account settings are separate. A signed-in administrator can update the account when the server has persistent panel configuration, including when tunnel controls are read-only. Without persistent storage, this view reports status only.
 
 ## Password and sign-in

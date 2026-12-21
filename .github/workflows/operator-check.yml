@@ -18,5 +18,5 @@ jobs:
           cache: false
       - run: node --check web/static/app.js
       - run: node --test tests/monitor.test.cjs tests/security-ui.test.cjs
-      - run: go test -mod=vendor -race ./web ./internal/panel ./internal/menu
+      - run: go test -mod=vendor -race ./web ./internal/panel ./internal/menu ./internal/bot
       - run: make check

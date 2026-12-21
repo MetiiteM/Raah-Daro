@@ -574,7 +574,7 @@ func (m *Menu) manageLocalProxy(ctx context.Context) bool {
 func (m *Menu) manageDoctor() bool {
 	m.clearScreen()
 	m.renderSectionTitle("D", "Doctor & Diagnostics", "Read-only checks across identity, tunnels.yaml, daemon, limits & clock")
-	rep := doctor.Run(doctor.Options{DataDir: m.opts.DataDir, SocketPath: m.opts.SocketPath})
+	rep := doctor.Run(doctor.Options{ClientVersion: m.opts.Version, DataDir: m.opts.DataDir, SocketPath: m.opts.SocketPath})
 	m.println()
 	for _, c := range rep.Checks {
 		tag := m.p().emerald("[PASS]")
@@ -587,6 +587,9 @@ func (m *Menu) manageDoctor() bool {
 			tag = m.p().cyan("[INFO]")
 		}
 		m.printf("  %s %-20s %s\n", tag, c.Name, c.Summary)
+		if c.Suggestion != "" {
+			m.printf("         %s\n", c.Suggestion)
+		}
 	}
 	m.printf("\n  Overall: %s (pass=%d warn=%d fail=%d)\n", rep.OverallStatus, rep.PassCount, rep.WarnCount, rep.FailCount)
 	m.println()

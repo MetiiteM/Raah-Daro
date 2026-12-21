@@ -453,8 +453,9 @@ func (s *Server) importTunnelLinkV2(ctx context.Context, w http.ResponseWriter, 
 func (s *Server) handleDoctorV2(ctx context.Context, r *http.Request) (any, error) {
 	if s.cfg.DataDir != "" {
 		rep := doctor.Run(doctor.Options{
-			DataDir:    s.cfg.DataDir,
-			SocketPath: api.SocketPath(s.cfg.DataDir),
+			ClientVersion: s.cfg.ClientVersion,
+			DataDir:       s.cfg.DataDir,
+			SocketPath:    api.SocketPath(s.cfg.DataDir),
 		})
 		if strings.EqualFold(r.URL.Query().Get("mask"), "true") || r.URL.Query().Get("mask") == "1" {
 			return doctor.MaskReport(rep), nil

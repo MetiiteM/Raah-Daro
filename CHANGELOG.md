@@ -4,6 +4,9 @@ All notable changes to Raah-Daro are documented in this file.
 
 ## Unreleased
 
+- Doctor now reports per-profile health in the CLI, daemon API and web panel. It distinguishes incomplete pairing, quota pauses, disabled profiles, stale samples and remote-only mappings. The requesting client reports version differences with the daemon.
+- Status and periodic summaries display named tunnel counts separately from legacy path-manager counters. The panel lists failures first and shows localized hints.
+
 - Coordinator Quick runs echo checks without throughput transfers. Standard and Deep report the average over the entire measured transfer. Partial speed tests show a reason and cannot win a recommendation.
 - The coordinator now selects a direction and preset together. The menu and web panel use the same winner. Cancelling closes pending control connections and discards late updates from previous runs.
 

@@ -42,6 +42,7 @@ func MaskIPs(s string) string {
 // MaskReport returns a copy of rep with IP addresses masked across all check summaries and hints.
 func MaskReport(rep Report) Report {
 	out := rep
+	out.DataDir = MaskIPs(rep.DataDir)
 	out.Checks = make([]CheckResult, len(rep.Checks))
 	for i, c := range rep.Checks {
 		out.Checks[i] = CheckResult{
@@ -57,13 +58,20 @@ func MaskReport(rep Report) Report {
 
 func checkTunnelsYAML(dataDir string) CheckResult {
 	if dataDir == "" {
+		return checkProfilesFile("", nil)
+	}
+	return checkProfilesFile(filepath.Join(dataDir, "tunnels.yaml"), nil)
+}
+
+func checkProfilesFile(tPath string, profiles *[]tunnels.Profile) CheckResult {
+	if tPath == "" {
 		return CheckResult{
 			Name:    "tunnels_yaml",
 			Status:  StatusInfo,
 			Summary: "skipped tunnels.yaml check (empty node directory)",
 		}
 	}
-	tPath := filepath.Join(dataDir, "tunnels.yaml")
+
 	f, _, _, err := tunnels.ReadProfiles(tPath)
 	if err != nil {
 		return CheckResult{
@@ -80,6 +88,9 @@ func checkTunnelsYAML(dataDir string) CheckResult {
 			Summary:    "tunnels.yaml has 0 configured tunnels",
 			Suggestion: "Run 'sudo rd' to create or import a tunnel",
 		}
+	}
+	if profiles != nil {
+		*profiles = f.Tunnels
 	}
 	enabled := 0
 	for _, p := range f.Tunnels {

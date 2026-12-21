@@ -104,6 +104,21 @@ The local proxy also supports HTTP CONNECT and optional credentials. Linux link 
 
 See [setup links, quota controls, backend pools and diagnostics](docs/TUNNELS.md) for configuration examples and limits. These features require a build from this branch on the participating nodes.
 
+## Checking tunnel health
+
+Run `sudo rd doctor` for a read-only report. Use `sudo rd doctor --json --mask` to redact IP addresses before reviewing a report for sharing. Profile names and paths may still identify your installation. Failures return exit code 1. Add `--strict` to treat warnings as failures too.
+
+| Observation | Meaning |
+|---|---|
+| Daemon active | The local status API responded. Check each profile separately. |
+| Pairing incomplete | The profile still needs a verified peer identity. See recovery below. |
+| Waiting or stale | The current path could not be confirmed. An UP sample older than 10 seconds is stale. |
+| UP with local or remote ports | A path is active and at least one mapping is reported. Check the application separately. |
+| Remote mappings unknown | There is no local mapping and no current report from the peer. |
+| No mappings on either node | The path is up, but neither node reports a forwarding port. L3 profiles do not require port mappings. |
+
+Doctor does not send test traffic or change profiles. An idle tunnel can be healthy. To confirm end-to-end availability, verify a request through the intended service.
+
 ## Reading connection test results
 
 In the two-node Connection Test, **Quick** measures echo stability, latency and loss. It skips throughput transfers. **Standard** and **Deep** also measure upload and download. The average includes slow starts and stalls during the transfer. The peak is a separate measurement.

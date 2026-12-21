@@ -78,50 +78,58 @@ func runStatus(args []string) {
 		fmt.Printf("  Node ID:        %s (%s)\n", liveStatus.NodeID, liveStatus.Role)
 		fmt.Printf("  Fingerprint:    %s\n", liveStatus.Fingerprint)
 		fmt.Printf("  Paired Peers:   %d\n", liveStatus.PeersCount)
-		fmt.Printf("  Port Mappings:  %d\n", liveStatus.MappingsCount)
-		fmt.Printf("  Active Paths:   %d / %d (Connectors: %d)\n",
-			liveStatus.ActivePathsCount, liveStatus.MaxWarmPaths, liveStatus.ConnectorsCount)
+		if len(liveStatus.Profiles) > 0 {
+			fmt.Println("  Profiles:       " + doctor.ProfileSummary(liveStatus.Profiles))
+		} else {
+			fmt.Printf("  Port Mappings:  %d\n", liveStatus.MappingsCount)
+			fmt.Printf("  Active Paths:   %d / %d (Connectors: %d)\n",
+				liveStatus.ActivePathsCount, liveStatus.MaxWarmPaths, liveStatus.ConnectorsCount)
+		}
 		for _, p := range liveStatus.Profiles {
 			fmt.Println(p.Text())
 		}
-		if liveStatus.PeerReachable {
-			if liveStatus.LastPeerSeenAt != nil {
-				fmt.Printf("  Peer Status:    REACHABLE (last contact: %s)\n", liveStatus.LastPeerSeenAt.Format("2006-01-02 15:04:05 UTC"))
+		if len(liveStatus.Profiles) == 0 {
+			if liveStatus.PeerReachable {
+				if liveStatus.LastPeerSeenAt != nil {
+					fmt.Printf("  Peer Status:    REACHABLE (last contact: %s)\n", liveStatus.LastPeerSeenAt.Format("2006-01-02 15:04:05 UTC"))
+				} else {
+					fmt.Println("  Peer Status:    REACHABLE")
+				}
+			} else if liveStatus.UnreachableSince != nil || liveStatus.LastPeerSeenAt != nil {
+				sinceStr := "-"
+				if liveStatus.UnreachableSince != nil {
+					sinceStr = liveStatus.UnreachableSince.Format("2006-01-02 15:04:05 UTC")
+				}
+				lastStr := "-"
+				if liveStatus.LastPeerSeenAt != nil {
+					lastStr = liveStatus.LastPeerSeenAt.Format("2006-01-02 15:04:05 UTC")
+				}
+				fmt.Printf("  Peer Status:    UNREACHABLE since %s (last seen: %s — stale)\n", sinceStr, lastStr)
 			} else {
-				fmt.Println("  Peer Status:    REACHABLE")
+				fmt.Println("  Peer Status:    WAITING (no peer connected yet)")
 			}
-		} else if liveStatus.UnreachableSince != nil || liveStatus.LastPeerSeenAt != nil {
-			sinceStr := "-"
-			if liveStatus.UnreachableSince != nil {
-				sinceStr = liveStatus.UnreachableSince.Format("2006-01-02 15:04:05 UTC")
+		}
+		if len(liveStatus.Profiles) == 0 {
+			if liveStatus.RoutingMode != "" {
+				fmt.Printf("  Routing Mode:   %s\n", liveStatus.RoutingMode)
 			}
-			lastStr := "-"
-			if liveStatus.LastPeerSeenAt != nil {
-				lastStr = liveStatus.LastPeerSeenAt.Format("2006-01-02 15:04:05 UTC")
+			if liveStatus.BestPathID != "" {
+				fmt.Printf("  Best Path:      %s (score=%.1f/100)\n", liveStatus.BestPathID, liveStatus.BestPathScore)
 			}
-			fmt.Printf("  Peer Status:    UNREACHABLE since %s (last seen: %s — stale)\n", sinceStr, lastStr)
-		} else {
-			fmt.Println("  Peer Status:    WAITING (no peer connected yet)")
-		}
-		if liveStatus.RoutingMode != "" {
-			fmt.Printf("  Routing Mode:   %s\n", liveStatus.RoutingMode)
-		}
-		if liveStatus.BestPathID != "" {
-			fmt.Printf("  Best Path:      %s (score=%.1f/100)\n", liveStatus.BestPathID, liveStatus.BestPathScore)
-		}
-		if liveStatus.LastSwitchReason != "" {
-			fmt.Printf("  Last Decision:  %s\n", liveStatus.LastSwitchReason)
-		}
-		if len(liveStatus.PathStates) > 0 {
-			fmt.Printf("  Health States:  %v\n", liveStatus.PathStates)
-		}
-		fmt.Printf("  Streams:        active=%d total=%d\n",
-			liveStatus.Totals.ActiveStreams, liveStatus.Totals.TotalStreams)
-		fmt.Printf("  Traffic:        sent=%d bytes recv=%d bytes\n",
-			liveStatus.Totals.BytesSent, liveStatus.Totals.BytesReceived)
-		if liveStatus.Totals.PacketsSent > 0 || liveStatus.Totals.PacketsReceived > 0 || liveStatus.Totals.PacketsDropped > 0 {
-			fmt.Printf("  UDP Datagrams:  sent=%d recv=%d dropped=%d\n",
-				liveStatus.Totals.PacketsSent, liveStatus.Totals.PacketsReceived, liveStatus.Totals.PacketsDropped)
+			if liveStatus.LastSwitchReason != "" {
+				fmt.Printf("  Last Decision:  %s\n", liveStatus.LastSwitchReason)
+			}
+			if len(liveStatus.PathStates) > 0 {
+				fmt.Printf("  Health States:  %v\n", liveStatus.PathStates)
+			}
+			fmt.Printf("  Streams:        active=%d total=%d\n",
+				liveStatus.Totals.ActiveStreams, liveStatus.Totals.TotalStreams)
+			fmt.Printf("  Traffic:        sent=%d bytes recv=%d bytes\n",
+				liveStatus.Totals.BytesSent, liveStatus.Totals.BytesReceived)
+			if liveStatus.Totals.PacketsSent > 0 || liveStatus.Totals.PacketsReceived > 0 || liveStatus.Totals.PacketsDropped > 0 {
+				fmt.Printf("  UDP Datagrams:  sent=%d recv=%d dropped=%d\n",
+					liveStatus.Totals.PacketsSent, liveStatus.Totals.PacketsReceived, liveStatus.Totals.PacketsDropped)
+			}
 		}
 		fmt.Printf("  Observed At:    %s\n", liveStatus.ObservedAt.Format("2006-01-02 15:04:05 UTC"))
 		return
@@ -1160,11 +1168,12 @@ func runDaemon(args []string) {
 			return out
 		},
 		DoctorProvider: func() *api.DoctorResponse {
-			return doctor.WithProfiles(doctor.ToAPIResponse(doctor.Run(doctor.Options{
+			return doctor.ToAPIResponse(doctor.Run(doctor.Options{
+				Profiles: profileMonitor.Snapshot(), ProfilePath: *profiles,
 				DataDir:          *dataDir,
 				SocketPath:       apiSock,
 				SkipDaemonSocket: true,
-			})), profileMonitor.Snapshot())
+			}))
 		},
 		OnMappingAdded: func(rule forwarder.MappingRule) error {
 			il, lErr := forwarder.StartIngressWithOptions(ctx, pm, rule, forwarder.IngressOptions{PerfProfile: normProf})
@@ -1409,8 +1418,12 @@ func runDaemon(args []string) {
 			return
 		case <-statusCh:
 			snap := pm.Snapshot()
-			fmt.Printf("[%s] [Summary] Active Paths: %d/%d | Connectors: %d\n",
-				time.Now().Format("15:04:05"), len(snap.ActivePaths), snap.MaxWarmPaths, len(snap.Connectors))
+			if rows := profileMonitor.Snapshot(); len(rows) > 0 {
+				fmt.Printf("[%s] [Summary] Profiles: %s\n", time.Now().Format("15:04:05"), doctor.ProfileSummary(rows))
+			} else {
+				fmt.Printf("[%s] [Summary] Active Paths: %d/%d | Connectors: %d\n",
+					time.Now().Format("15:04:05"), len(snap.ActivePaths), snap.MaxWarmPaths, len(snap.Connectors))
+			}
 			for _, p := range snap.ActivePaths {
 				fmt.Printf("  -> %s (%s) state=%s score=%.1f loss=%.1f%% rtt=%v ewma=%v last_seen=%s\n",
 					p.Info.PathID, p.Direction, p.Info.State, p.Info.Score, p.Info.LossRate*100,
@@ -1480,8 +1493,9 @@ func runDoctor(args []string) {
 	_ = fs.Parse(args)
 
 	rep := doctor.Run(doctor.Options{
-		DataDir:    *dataDir,
-		SocketPath: *sockPath,
+		ClientVersion: Version,
+		DataDir:       *dataDir,
+		SocketPath:    *sockPath,
 	})
 	if *mask {
 		rep = doctor.MaskReport(rep)

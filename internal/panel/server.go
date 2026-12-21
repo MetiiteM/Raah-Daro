@@ -101,6 +101,7 @@ type CapabilitiesResponse struct {
 
 // Config configures the embedded web monitoring/management panel HTTP/HTTPS server.
 type Config struct {
+	ClientVersion      string
 	ListenAddr         string
 	BasePath           string
 	Domain             string

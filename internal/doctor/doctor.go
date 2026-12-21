@@ -15,6 +15,7 @@ import (
 	"raah-daro/internal/peer"
 	"raah-daro/internal/policy"
 	"raah-daro/internal/store"
+	"raah-daro/internal/tunnels"
 )
 
 // Status classifies individual check outcomes and the overall report.
@@ -54,6 +55,9 @@ type Options struct {
 	DataDir          string
 	SocketPath       string
 	SkipDaemonSocket bool
+	Profiles         []tunnels.Status
+	ProfilePath      string
+	ClientVersion    string
 }
 
 // Run performs read-only diagnostics on node files, runtime socket, limits, clock, and network hints.
@@ -89,7 +93,12 @@ func Run(opts Options) Report {
 
 	// 2. Peer, Mapping, tunnels.yaml & Policy stores integrity and permissions
 	add(checkPeersAndMappings(opts.DataDir))
-	add(checkTunnelsYAML(opts.DataDir))
+	path := opts.ProfilePath
+	if path == "" && opts.DataDir != "" {
+		path = filepath.Join(opts.DataDir, "tunnels.yaml")
+	}
+	var profiles []tunnels.Profile
+	add(checkProfilesFile(path, &profiles))
 	add(checkPolicy(opts.DataDir))
 
 	// 3. Daemon runtime socket check (read-only GET /v1/status)
@@ -97,15 +106,25 @@ func Run(opts Options) Report {
 	if sock == "" && opts.DataDir != "" {
 		sock = api.SocketPath(opts.DataDir)
 	}
+	rows := opts.Profiles
 	if opts.SkipDaemonSocket {
 		add(CheckResult{
 			Name:    "daemon_runtime",
 			Status:  StatusPass,
-			Summary: fmt.Sprintf("daemon active (serving API on %s)", sock),
+			Summary: "daemon active · " + ProfileSummary(rows),
 		})
 	} else {
-		add(checkDaemonSocket(sock))
+		check, st := checkDaemonSocket(sock)
+		add(check)
+		if st != nil && st.DaemonRunning {
+			rows = st.Profiles
+			if opts.ClientVersion != "" && st.Version != "" && opts.ClientVersion != st.Version {
+				add(CheckResult{Name: "component_version", Status: StatusWarn, Summary: fmt.Sprintf("client %q differs from daemon %q", opts.ClientVersion, st.Version), Suggestion: "Review running versions before upgrading.", SuggestionFA: "نسخه‌های در حال اجرا را پیش از ارتقا بررسی کنید."})
+			}
+		}
 	}
+
+	profileChecks(opts.DataDir, profiles, rows, now, add)
 
 	// 4. Platform resource limits & environment checks (read-only)
 	add(checkFDLimit())
@@ -309,44 +328,37 @@ func checkPeersAndMappings(dataDir string) CheckResult {
 	return CheckResult{
 		Name:    "stores_integrity",
 		Status:  StatusPass,
-		Summary: fmt.Sprintf("stores valid (%d paired peer(s), %d mapping rule(s))", len(peers), len(rules)),
+		Summary: fmt.Sprintf("stores valid (%d peer records, %d legacy mappings)", len(peers), len(rules)),
 	}
 }
 
-func checkDaemonSocket(sockPath string) CheckResult {
+func checkDaemonSocket(sockPath string) (CheckResult, *api.StatusResponse) {
+	c := CheckResult{Name: "daemon_runtime", Status: StatusWarn}
 	if sockPath == "" {
-		return CheckResult{
-			Name:    "daemon_runtime",
-			Status:  StatusInfo,
-			Summary: "no local socket path specified",
-		}
+		c.Status = StatusInfo
+		c.Summary = "no local socket path specified"
+		return c, nil
 	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-
 	st, err := api.NewClient(sockPath).GetStatus(ctx)
-	if err == nil {
-		return CheckResult{
-			Name:    "daemon_runtime",
-			Status:  StatusPass,
-			Summary: fmt.Sprintf("daemon active on %s (active_paths=%d/%d)", sockPath, st.ActivePathsCount, st.MaxWarmPaths),
+	switch {
+	case errors.Is(err, api.ErrDaemonNotRunning):
+		c.Summary = "daemon stopped or socket unavailable"
+	case err != nil:
+		c.Summary = fmt.Sprintf("daemon status unavailable: %v", err)
+	case st == nil || !st.DaemonRunning:
+		c.Summary = "daemon did not confirm running state"
+	default:
+		c.Status = StatusPass
+		c.Summary = fmt.Sprintf("daemon active (%s)", st.Version)
+		if len(st.Profiles) > 0 {
+			c.Summary += " · " + ProfileSummary(st.Profiles)
+		} else {
+			c.Summary += fmt.Sprintf(" · legacy paths=%d/%d", st.ActivePathsCount, st.MaxWarmPaths)
 		}
 	}
-
-	if errors.Is(err, api.ErrDaemonNotRunning) {
-		return CheckResult{
-			Name:    "daemon_runtime",
-			Status:  StatusInfo,
-			Summary: fmt.Sprintf("daemon is currently stopped (socket %s not active)", sockPath),
-		}
-	}
-
-	return CheckResult{
-		Name:    "daemon_runtime",
-		Status:  StatusWarn,
-		Summary: fmt.Sprintf("socket %s check returned: %v", sockPath, err),
-	}
+	return c, st
 }
 
 func checkPolicy(dataDir string) CheckResult {

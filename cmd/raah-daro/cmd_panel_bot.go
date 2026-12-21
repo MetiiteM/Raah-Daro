@@ -141,6 +141,7 @@ func runPanel(args []string) {
 
 	apiCli := api.NewClient(sock)
 	pCfg := panel.Config{
+		ClientVersion:      Version,
 		ListenAddr:         strings.TrimSpace(*listenAddr),
 		BasePath:           effBasePath,
 		TLSMode:            effTLSMode,

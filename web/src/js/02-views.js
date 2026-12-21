@@ -386,16 +386,21 @@ async function renderSettings() {
     try {
       const rep = await api("/api/v1/doctor?mask=true");
       clear(box);
-      const checks = rep.checks || [];
+      const checks = (rep.checks || []).slice();
+      const priority = { FAIL: 0, WARN: 1, INFO: 2, PASS: 3 };
+      checks.sort(function (a, b) { return priority[a.status] - priority[b.status]; });
       box.appendChild(h("div", { class: "card-head" },
-        h("h3", { class: "ltr-val", text: "Overall: " + (rep.overall_status || "OK") }),
+        h("h3", { class: "ltr-val", text: "Overall: " + (rep.overall_status || "UNKNOWN") }),
         h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("copy_masked"), onClick: function () { copyText(JSON.stringify(rep, null, 2)); } })
       ));
       checks.forEach(function (c) {
-        box.appendChild(h("div", { style: "display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);align-items:center" },
+        const hint = state.lang === "fa" && c.suggestion_fa ? c.suggestion_fa : c.suggestion;
+        box.appendChild(h("div", { style: "display:flex;flex-wrap:wrap;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);align-items:baseline" },
           h("span", { class: pillClass(c.status), text: c.status }),
           h("strong", { class: "ltr-val", text: c.name }),
-          h("span", { class: "muted ltr-val", text: c.summary })
+          h("div", { style: "flex:1 1 240px;min-width:0;overflow-wrap:anywhere" },
+            h("div", { class: "ltr-val", text: c.summary }),
+            hint ? h("div", { class: "muted", dir: "auto", text: hint }) : null)
         ));
       });
     } catch (e) { clear(box); box.appendChild(h("div", { class: "form-err", text: e.message })); }

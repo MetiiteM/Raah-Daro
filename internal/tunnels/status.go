@@ -17,6 +17,9 @@ type Sample struct {
 	Direction string    `json:"direction"`
 	control.Result
 }
+
+const reasonPendingPeer = "pending_peer"
+
 type Status struct {
 	Mode          string        `json:"mode,omitempty"`
 	QuotaGB       float64       `json:"quota_gb"`
@@ -33,6 +36,7 @@ type Status struct {
 	Direction     string        `json:"direction"`
 	Protocol      string        `json:"protocol"`
 	State         string        `json:"state"`
+	Reason        string        `json:"reason,omitempty"`
 	Paths         int           `json:"paths"`
 	Connections   int64         `json:"connections"`
 	TX            int64         `json:"tx"`
@@ -235,6 +239,8 @@ func (g *group) sample(f File, now time.Time) {
 			row.usage(p, m.counters[p.Name])
 			if row.LimitReached && state != "OFF" {
 				row.State = "LIMIT_REACHED"
+			} else if state == "ERROR" && p.Peer == "pending-peer" {
+				row.Reason = reasonPendingPeer
 			}
 			rows = append(rows, row)
 			continue

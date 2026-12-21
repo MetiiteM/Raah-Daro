@@ -19,7 +19,9 @@ The public URL requires a public repository. For a private copy, use [authentica
 On a fresh interactive install, the 3-entry menu opens automatically:
 
 1. **Setup Iran** — choose Reverse (recommended) or Direct, pick Quick or Custom, choose from 10 transports (or L3 TUN), save directly to `tunnels.yaml`, and copy the single generated `rd://...` link (with terminal QR code).
-2. **Setup Kharej** — paste the `rd://...` link (or run `sudo rd addtunnel 'rd://...'`) for 1-step instant sync and Ed25519 peer trust.
+2. **Setup Kharej** — paste the `rd://...` link (or run `sudo rd addtunnel 'rd://...'`). Keep the first menu open until pairing finishes. In Direct mode, confirm the Iran pairing address separately from the Kharej tunnel address.
+
+Treat each setup link as a secret. It expires after 15 minutes and can be used once for pairing. Verify both profiles with `rd status`. A `pending_peer` reason means the local profile still needs its peer identity. If the token was consumed before a profile write failed, resolve the reported file error and issue a new link. Importing an offline profile alone does not confirm reciprocal pairing or forwarding.
 3. **Manage** — Tunnels (card/table manager with diff preview & live handshake verification), Iran-hosted Connection Test coordinator (in-place ANSI dual-sync), Web Panel, Local Proxy, Doctor (`--mask` IP-safe reports), Backup & Restore, and System tools (including non-destructive `rd migrate` from legacy `daemon.env`).
 
 To reopen the menu from a root SSH session, run:

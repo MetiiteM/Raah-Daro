@@ -883,7 +883,7 @@ func runDaemon(args []string) {
 			*profiles = path
 		}
 	}
-	legacy := *listenAddr != "" || *listenWSS != "" || *listenH2 != "" || *listenQUIC != "" || *listenAsym != "" || *listenUDPObfs != "" || len(connectAddrs) > 0
+	legacy := *listenAddr != "" || *listenWSS != "" || *listenH2 != "" || *listenSplitHTTP != "" || *listenQUIC != "" || *listenAsym != "" || *listenUDPObfs != "" || len(connectAddrs) > 0
 	// In v2.0, tunnels.yaml is the sole source of truth: ignore stale legacy daemon.env flags when tunnels.yaml exists.
 	if legacy && *profiles != "" {
 		fmt.Fprintf(os.Stderr, "Notice: ignoring legacy listener/connect flags because %s is present (tunnels.yaml is the sole source of truth).\n", *profiles)

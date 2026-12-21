@@ -259,6 +259,20 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		return false
 	}
 
+	linkHost := host
+	if dir == "direct" {
+		linkHost, err = m.promptLine("Iran address reachable from Kharej for pairing", detectPublicHintIP())
+		if err != nil {
+			return m.handleErr(err)
+		}
+	}
+	linkHost = strings.TrimSpace(linkHost)
+	if linkHost == "" || strings.ContainsAny(linkHost, " /\\\t") || net.ParseIP(linkHost).IsUnspecified() {
+		m.errMsg("Enter an Iran address reachable from Kharej.")
+		m.pause()
+		return false
+	}
+
 	// Live bind check before saving when Iran listens (reverse mode).
 	if dir == "reverse" && proto != "icmp" {
 		netProto := "tcp"
@@ -311,20 +325,11 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		_ = m.svc.Control("restart", m.opts.ServiceName)
 	}
 
-	linkHost := host
-	if dir == "direct" {
-		linkHost = detectPublicHintIP()
-	}
-	env, err := setuplink.BuildEnvelopeFromProfile(m.opts.DataDir, linkHost, prof, 3)
+	env, err := setuplink.BuildPairingEnvelope(ctx, m.opts.DataDir, m.opts.SocketPath, linkHost, prof)
 	if err != nil {
 		m.errMsg("Saved tunnel, failed to build rd:// bundle: " + err.Error())
 		m.pause()
 		return false
-	}
-	if dir == "reverse" {
-		if bPort, bErr := setuplink.EnsureDaemonBootstrap(ctx, m.opts.DataDir, m.opts.SocketPath); bErr == nil && bPort > 0 {
-			env.BootstrapPort = bPort
-		}
 	}
 	link, err := setuplink.EncodeBundle(env)
 	if err != nil {
@@ -347,7 +352,7 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		m.println(qr)
 	}
 	if env.BootstrapPort > 0 {
-		m.info(fmt.Sprintf("Daemon-hosted TLS 1.3 bootstrap active on port %d (15m TTL).", env.BootstrapPort))
+		m.info(fmt.Sprintf("Pairing pending on port %d. Keep this menu open until paired. Link expires in 15 minutes.", env.BootstrapPort))
 	}
 	m.pause()
 	return false
@@ -384,7 +389,10 @@ func (m *Menu) runSetupKharej(ctx context.Context) bool {
 		return false
 	}
 	syncDataDirOwner(m.opts.DataDir)
-	m.ok(fmt.Sprintf("Synced tunnel %q (%s -> %s)", prof.Name, prof.Direction, prof.Endpoint))
+	m.ok(fmt.Sprintf("Saved local tunnel %q (%s -> %s)", prof.Name, prof.Direction, prof.Endpoint))
+	if env.BootstrapPort == 0 {
+		m.warn("Offline import only. Verify pairing on the other node before use.")
+	}
 	if env.PeerNodeID != "" {
 		m.ok("Trusted Iran Ed25519 peer: " + shortHex(env.PeerNodeID, 12))
 	}

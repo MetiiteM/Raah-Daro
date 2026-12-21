@@ -208,6 +208,30 @@ func BuildEnvelopeFromProfile(dir, host string, p tunnels.Profile, keepaliveSec 
 	return env, nil
 }
 
+// BuildPairingEnvelope requires a return address and an active pairing listener
+// for both data directions. BuildEnvelopeFromProfile still supports offline imports.
+func BuildPairingEnvelope(ctx context.Context, dir, socket, host string, p tunnels.Profile) (Envelope, error) {
+	if err := ctx.Err(); err != nil {
+		return Envelope{}, err
+	}
+	if strings.TrimSpace(host) == "" {
+		return Envelope{}, errors.New("pairing address is required")
+	}
+	env, err := BuildEnvelopeFromProfile(dir, host, p, 3)
+	if err != nil {
+		return Envelope{}, err
+	}
+	port, err := EnsureDaemonBootstrap(ctx, dir, socket)
+	if err != nil {
+		return Envelope{}, fmt.Errorf("start pairing listener: %w", err)
+	}
+	if port < 1 || port > 65535 {
+		return Envelope{}, errors.New("invalid pairing listener port")
+	}
+	env.BootstrapPort = port
+	return env, nil
+}
+
 // ExportBundle exports a named tunnel profile as a v2 rd:// link with embedded identity.
 func ExportBundle(ctx context.Context, dir, socket, name, host string) (string, error) {
 	if _, err := EnsureIdentity(dir, "primary"); err != nil {
@@ -220,12 +244,9 @@ func ExportBundle(ctx context.Context, dir, socket, name, host string) (string, 
 	_ = offline
 	for _, x := range rows {
 		if x.Name == name {
-			env, err := BuildEnvelopeFromProfile(dir, host, x, 3)
+			env, err := BuildPairingEnvelope(ctx, dir, socket, host, x)
 			if err != nil {
 				return "", err
-			}
-			if bPort, bErr := EnsureDaemonBootstrap(ctx, dir, socket); bErr == nil && bPort > 0 {
-				env.BootstrapPort = bPort
 			}
 			return EncodeBundle(env)
 		}

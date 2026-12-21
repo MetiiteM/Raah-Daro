@@ -2,6 +2,12 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
+## Unreleased
+
+- Setup Iran now asks for the pairing address separately from the tunnel target in direct mode. Both directions request a live pairing endpoint. The menu and panel report setup failures instead of silently producing incomplete online links.
+- Pairing checks the named profile before consuming the one-time token. A failed profile update after peer registration reports partial completion and requires a new link.
+- An enabled profile awaiting pairing retains its existing error state and exposes the optional status reason `pending_peer`. Existing offline imports remain supported.
+
 ## v2.0.2 — Live Test Fixes: Panel Provisioning, 1-Click CAP_NET_RAW, Resilient SSE & Sustained Speed
 
 ### Fixed & Added

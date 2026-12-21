@@ -1,10 +1,41 @@
 package tunnels
 
 import (
+	"encoding/json"
 	"raah-daro/internal/control"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestPendingPeerStatus(t *testing.T) {
+	off := false
+	g := group{monitor: new(Monitor)}
+	for _, tc := range []struct {
+		peer          string
+		enabled       *bool
+		state, reason string
+	}{
+		{"pending-peer", nil, "ERROR", "pending_peer"},
+		{"pending-peer", &off, "OFF", ""},
+		{"ordinary-peer", nil, "ERROR", ""},
+	} {
+		p := Profile{Name: "example", Peer: tc.peer, Enabled: tc.enabled, Endpoint: "tcp-tls://127.0.0.1:9999", Direction: "direct"}
+		g.sample(File{Tunnels: []Profile{p}}, time.Now())
+		row := g.monitor.Snapshot()[0]
+		if row.State != tc.state || row.Reason != tc.reason {
+			t.Fatalf("peer %q: got state %q reason %q", tc.peer, row.State, row.Reason)
+		}
+		raw, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pending := tc.reason != ""
+		if strings.Contains(string(raw), `"reason":`) != pending || strings.Contains(row.Text(), "Pairing incomplete") != pending {
+			t.Fatalf("unexpected diagnostics: %s %s", raw, row.Text())
+		}
+	}
+}
 
 func TestMeasurementWindow(t *testing.T) {
 	now := time.Now()

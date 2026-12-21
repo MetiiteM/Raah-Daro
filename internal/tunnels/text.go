@@ -14,6 +14,9 @@ func (s Status) Text() string {
 		return r
 	}, s.Name)
 	line := fmt.Sprintf("  %s  [%s]  %s / %s\n    paths %d  connections %d  TX %.2f  RX %.2f Mbps\n    TX %d B  RX %d B", clean, s.State, s.Protocol, s.Direction, s.Paths, s.Connections, s.Up, s.Down, s.TX, s.RX)
+	if s.Reason == reasonPendingPeer {
+		line += "\n    Pairing incomplete. Apply a fresh setup link on the other node."
+	}
 	if s.Paths > 0 {
 		line += fmt.Sprintf("\n    RTT %.1f ms  jitter %.1f ms  loss %.1f%%", s.RTT, s.Jitter, s.Loss)
 	}

@@ -194,6 +194,26 @@ func ConsumeBootstrapToken(dataDir, token, remoteNodeID, remoteFingerprint, remo
 		return "", errors.New("bootstrap token expired")
 	}
 
+	// Validate the target before consuming the token or changing the peer store.
+	tPath := filepath.Join(dataDir, "tunnels.yaml")
+	f, rev, _, err := tunnels.ReadProfiles(tPath)
+	if err != nil {
+		return "", fmt.Errorf("read bootstrap profile: %w", err)
+	}
+	var target *tunnels.Profile
+	for i := range f.Tunnels {
+		if f.Tunnels[i].Name == rec.TunnelName {
+			target = &f.Tunnels[i]
+			break
+		}
+	}
+	if target == nil {
+		return "", errors.New("bootstrap profile no longer exists")
+	}
+	if target.Peer != "" && target.Peer != PendingPeerSentinel && target.Peer != remoteNodeID {
+		return "", errors.New("bootstrap profile is bound to a different peer")
+	}
+
 	// Atomically burn token before pinning peer so replay cannot succeed.
 	rec.Used = true
 	rec.UsedBy = remoteNodeID
@@ -220,17 +240,10 @@ func ConsumeBootstrapToken(dataDir, token, remoteNodeID, remoteFingerprint, remo
 		return "", fmt.Errorf("pin remote peer: %w", err)
 	}
 
-	// Update Iran's pending tunnel profile Peer field to the real Kharej NodeID.
-	tPath := filepath.Join(dataDir, "tunnels.yaml")
-	if f, rev, _, rerr := tunnels.ReadProfiles(tPath); rerr == nil {
-		for _, p := range f.Tunnels {
-			if strings.EqualFold(p.Name, rec.TunnelName) {
-				if p.Peer == "" || p.Peer == PendingPeerSentinel {
-					p.Peer = remoteNodeID
-					_ = tunnels.EditProfile(tPath, rev, p.Name, p, func(tunnels.Profile) error { return nil })
-				}
-				break
-			}
+	if target.Peer != remoteNodeID {
+		target.Peer = remoteNodeID
+		if err := tunnels.EditProfile(tPath, rev, target.Name, *target, func(tunnels.Profile) error { return nil }); err != nil {
+			return "", fmt.Errorf("peer saved but profile binding failed (token consumed, fix profile and issue a new link): %w", err)
 		}
 	}
 	cb := onBootstrapComplete

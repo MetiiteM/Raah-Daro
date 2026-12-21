@@ -71,11 +71,12 @@ func TestSetupIranReverseAndDirectAtomicAndBundle(t *testing.T) {
 
 	// Direct mode (Iran dials Kharej public IP)
 	dirDir := t.TempDir()
+	defer setuplink.StopHostedBootstrap(dirDir)
 	var outDir bytes.Buffer
 	mDir := New(Options{
 		DataDir: dirDir,
 		NoColor: true,
-		In:      strings.NewReader("2\n1\n1\niran-dir\n198.51.100.20\n29444\n"),
+		In:      strings.NewReader("2\n1\n1\niran-dir\n198.51.100.20\n29444\n127.0.0.1\n"),
 		Out:     &outDir,
 	})
 	if eof := mDir.runSetupIran(context.Background(), "", "", 0); eof {
@@ -87,6 +88,49 @@ func TestSetupIranReverseAndDirectAtomicAndBundle(t *testing.T) {
 	}
 	if fDir.Tunnels[0].Direction != "direct" || fDir.Tunnels[0].Endpoint != "198.51.100.20:29444" {
 		t.Fatalf("expected direct dialing Kharej IP 198.51.100.20:29444, got %+v", fDir.Tunnels[0])
+	}
+}
+
+func TestSetupMenuReciprocalPairing(t *testing.T) {
+	for _, tc := range []struct{ direction, input, remote string }{
+		{"direct", "2\n1\n1\nexample\n127.0.0.1\n29341\n127.0.0.1\n", "reverse"},
+		{"reverse", "1\n1\n1\nexample\n127.0.0.1\n29342\n", "direct"},
+	} {
+		t.Run(tc.direction, func(t *testing.T) {
+			a, b := t.TempDir(), t.TempDir()
+			defer setuplink.StopHostedBootstrap(a)
+			var out bytes.Buffer
+			m := New(Options{DataDir: a, NoColor: true, In: strings.NewReader(tc.input), Out: &out})
+			ctx := context.Background()
+			m.runSetupIran(ctx, "", "", 0)
+			var link string
+			for _, s := range strings.Fields(out.String()) {
+				if strings.HasPrefix(s, "rd://") && len(s) > 10 {
+					link = s
+					break
+				}
+			}
+			env, err := setuplink.DecodeBundle(link)
+			if err != nil || env.BootstrapPort == 0 || env.Host != "127.0.0.1" {
+				t.Fatalf("missing local pairing endpoint: %v", err)
+			}
+			if _, _, err := setuplink.ApplyBundle(ctx, b, filepath.Join(b, "absent.sock"), link, "secondary"); err != nil {
+				t.Fatal(err)
+			}
+			check := func(dir, peerDir, direction string) {
+				t.Helper()
+				id, err := store.LoadIdentity(peerDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f, err := tunnels.Load(filepath.Join(dir, "tunnels.yaml"))
+				if err != nil || len(f.Tunnels) != 1 || f.Tunnels[0].Direction != direction || f.Tunnels[0].Peer != id.NodeID {
+					t.Fatalf("%s profile did not persist the other node's identity: %v", direction, err)
+				}
+			}
+			check(a, b, tc.direction)
+			check(b, a, tc.remote)
+		})
 	}
 }
 

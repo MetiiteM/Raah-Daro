@@ -277,3 +277,20 @@ func detectArgPortConflict(raw string) error {
 	}
 	return nil
 }
+
+// Export may issue a pairing token, even though the legacy route uses GET.
+func (s *Server) handleLinkExport(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.requireAuth(w, r) {
+		return
+	}
+	if !s.controlsEnabled() {
+		writeJSONError(w, http.StatusMethodNotAllowed, "controls disabled")
+		return
+	}
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	s.handleReadOnlyAPI(s.exportTunnelLink)(w, r)
+}

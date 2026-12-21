@@ -136,6 +136,17 @@ func TestExportTunnelLinkAutoResolvesHostAndBootstrapPort(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 	mux := srv.buildMux()
+	srv.enableControls = false
+	for _, path := range []string{"/api/v1/tunnels/link?name=demo-rev", "/api/v1/tunnels/demo-rev/link"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer test-link-token")
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, req)
+		if out.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("read-only export %s: got %d", path, out.Code)
+		}
+	}
+	srv.enableControls = true
 
 	// Seed matching profile inside exportTunnelLink path via direct offline fallback (no Manage backend).
 	// Use a dedicated wrapper? Actually fakeInteractiveBackend doesn't implement Manage, so exportTunnelLink hits ExportBundle!

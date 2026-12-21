@@ -1,41 +1,50 @@
-function renderDashboard() {
-  const kpi = $("kpi-grid");
-  clear(kpi);
-  const total = state.tunnels.length;
-  let upCount = 0;
-  let rxSum = 0;
-  let txSum = 0;
-  let rttSum = 0;
-  let rttN = 0;
-  state.tunnels.forEach(function (tn) {
-    if (String(tn.state).toUpperCase() === "UP" || tn.state === "CONNECTED") upCount++;
-    rxSum += Number(tn.down) || 0;
-    txSum += Number(tn.up) || 0;
-    if (Number(tn.rtt) > 0) { rttSum += Number(tn.rtt); rttN++; }
-  });
-  const daemonOn = Boolean(state.status && state.status.daemon_running);
-  const role = (state.status && state.status.role) || "NODE";
-  const cards = [
-    { label: t("active_tunnels"), val: upCount + " / " + total, sub: "tunnels.yaml" },
-    { label: t("live_throughput"), val: rxSum.toFixed(1) + " / " + txSum.toFixed(1), sub: "↓ / ↑ Mbps" },
-    { label: t("avg_rtt"), val: rttN > 0 ? (rttSum / rttN).toFixed(1) + " ms" : "—", sub: "Ed25519 mTLS 1.3" },
-    { label: t("daemon_status"), val: daemonOn ? t("online") : t("offline"), sub: role.toUpperCase() }
-  ];
-  cards.forEach(function (c) {
-    kpi.appendChild(h("div", { class: "kpi-card" },
-      h("div", { class: "kpi-label", text: c.label }),
-      h("div", { class: "kpi-value ltr-val", text: c.val }),
-      h("div", { class: "kpi-sub ltr-val", text: c.sub })
-    ));
-  });
+function placeholder(el) {
+  if (state.tunnels.length) return false;
+  const msg = state.ready ? t("no_tunnels") : state.loading ? "…" :
+    state.lang === "fa" ? "دریافت تونل‌ها ناموفق بود" : "Unable to load tunnels";
+  el.append(h("p", {class:"muted", text:msg, role:"status"}));
+  if (!state.ready && !state.loading) el.append(h("button",{class:"btn btn-ghost",text:t("refresh"),onClick:loadAll}));
+  return true;
+}
 
-  const wrap = $("dash-tunnels-wrap");
+function renderDashboard(sample) {
+  const grid = $("kpi-grid"), wrap = $("dash-tunnels-wrap");
+  clear(grid);
   clear(wrap);
-  if (total === 0) {
-    wrap.appendChild(h("p", { class: "muted", text: t("no_tunnels") }));
-    return;
+  const list = state.tunnels;
+  const up = list.filter(x => /^(up|connected)$/i.test(x.state));
+  const total = k => list.reduce((n,x) => n + (+x[k] || 0),0);
+  const count = list.filter(x => x.rtt > 0).length;
+  const rx = total("down"), tx = total("up");
+  const valid = state.ready && state.status?.daemon_running;
+  const card = (label,value) => grid.append(h("div",{class:"kpi-card"},
+    h("div",{class:"kpi-label",text:label}),
+    h("div",{class:"kpi-value ltr-val",text:valid ? value : "—"})));
+  card(t("active_tunnels"), up.length + " / " + list.length);
+  card("↓ Mbps",rx.toFixed(1));
+  card("↑ Mbps",tx.toFixed(1));
+  card(t("avg_rtt"),count ? (total("rtt")/count).toFixed(1)+" ms" : "—");
+  const canvas = $("traffic");
+  if (!valid || !list.length) traffic.length = 0;
+  else if (sample) {
+    traffic.push([rx,tx]);
+    if (traffic.length > 60) traffic.shift();
   }
-  const rows = state.tunnels.map(function (tn) {
+  canvas.hidden = traffic.length < 2;
+  if (!canvas.hidden) {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0,0,960,100);
+    const peak = Math.max(1,...traffic.flat());
+    ["#56e7bf","#8babff"].forEach((color,i) => {
+      ctx.beginPath();
+      traffic.forEach((v,j) => ctx.lineTo(960*j/(traffic.length-1),97-94*v[i]/peak));
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    });
+  }
+  if (placeholder(wrap)) return;
+  const rows = state.tunnels.map((tn) => {
     return h("tr", null,
       h("td", { class: "ltr-val", text: tn.name }),
       h("td", null, h("span", { class: pillClass(tn.state), text: tn.state || "OFF" })),
@@ -45,9 +54,9 @@ function renderDashboard() {
     );
   });
   wrap.appendChild(h("table", null,
-    h("thead", null, h("tr", null,
-      h("th", { text: "Name" }), h("th", { text: "State" }), h("th", { text: "Dir" }), h("th", { text: "Transport" }), h("th", { text: "RTT" })
-    )),
+    h("thead", null, h("tr", null, (state.lang === "fa" ?
+      ["نام","وضعیت","جهت","پروتکل","تأخیر"] :
+      ["Name","State","Dir","Transport","RTT"]).map(text => h("th",{text})))),
     h("tbody", null, rows)
   ));
 }
@@ -55,11 +64,8 @@ function renderDashboard() {
 function renderTunnels() {
   const grid = $("tunnels-grid");
   clear(grid);
-  if (state.tunnels.length === 0) {
-    grid.appendChild(h("div", { class: "card" }, h("p", { class: "muted", text: t("no_tunnels") })));
-    return;
-  }
-  state.tunnels.forEach(function (tn) {
+  if (placeholder(grid)) return;
+  state.tunnels.forEach((tn) => {
     const quotaPct = tn.quota_gb > 0 ? Math.min(100, (Number(tn.used_bytes || 0) / (tn.quota_gb * 1e9)) * 100) : 0;
     const fillCls = "quota-fill" + (quotaPct >= 90 ? " crit" : quotaPct >= 70 ? " warn" : "");
     const card = h("article", { class: "tunnel-card" },
@@ -84,10 +90,10 @@ function renderTunnels() {
         h("div", { class: "quota-bar" }, h("div", { class: fillCls, style: "width:" + quotaPct.toFixed(1) + "%" }))
       ) : null,
       h("div", { class: "tc-actions" },
-        h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("share_qr"), onClick: function () { openShareModal(tn.name); } }),
-        h("button", { class: "btn btn-ghost btn-sm", type: "button", text: t("edit"), onClick: function () { openEditModal(tn); } }),
-        h("button", { class: "btn btn-ghost btn-sm", type: "button", text: tn.enabled ? t("disable") : t("enable"), onClick: function () { toggleTunnel(tn); } }),
-        h("button", { class: "btn btn-danger btn-sm", type: "button", text: t("del"), onClick: function () { confirmDelete(tn.name); } })
+        h("button", { "data-control": true, class: "btn btn-amber btn-sm", type: "button", text: t("share_qr"), onClick: () => { openShareModal(tn.name); } }),
+        h("button", { "data-control": true, class: "btn btn-ghost btn-sm", type: "button", text: t("edit"), onClick: () => { openEditModal(tn); } }),
+        h("button", { "data-control": true, class: "btn btn-ghost btn-sm", type: "button", text: tn.enabled ? t("disable") : t("enable"), onClick: () => { toggleTunnel(tn); } }),
+        h("button", { "data-control": true, class: "btn btn-danger btn-sm", type: "button", text: t("del"), onClick: () => { confirmDelete(tn.name); } })
       )
     );
     grid.appendChild(card);
@@ -102,7 +108,7 @@ function openNewTunnelModal(prefill) {
     h("option", { value: "direct", text: "direct (Iran → Kharej)" })
   );
   if (pf.direction) dirSel.value = pf.direction;
-  const protoSel = h("select", { class: "input ltr-val" }, TRANSPORTS.map(function (tr) {
+  const protoSel = h("select", { class: "input ltr-val" }, TRANSPORTS.map((tr) => {
     const lbl = tr === "asymmetric-quic" ? "asymmetric-quic (Fake-TCP / Asymmetric Spoof)" : tr;
     return h("option", { value: tr, text: lbl });
   }));
@@ -111,11 +117,11 @@ function openNewTunnelModal(prefill) {
   const wpWrap = h("label", { class: "field" + (protoSel.value === "asymmetric-quic" ? "" : " hidden") }, h("span", { text: "Wire Profile" }), wpSel);
   const hostInp = h("input", { class: "input ltr-val", type: "text", value: "0.0.0.0", placeholder: "0.0.0.0 or 198.51.100.20" });
   const portInp = h("input", { class: "input ltr-val", type: "number", value: String(defaultPort(protoSel.value)) });
-  protoSel.addEventListener("change", function () {
+  protoSel.addEventListener("change", () => {
     portInp.value = String(defaultPort(protoSel.value));
     wpWrap.classList.toggle("hidden", protoSel.value !== "asymmetric-quic");
   });
-  const presetSel = h("select", { class: "input ltr-val" }, ["balance", "turbo", "aggressive", "throughput"].map(function (pr) {
+  const presetSel = h("select", { class: "input ltr-val" }, ["balance", "turbo", "aggressive", "throughput"].map((pr) => {
     return h("option", { value: pr, text: pr });
   }));
   if (pf.preset) presetSel.value = pf.preset;
@@ -137,7 +143,7 @@ function openNewTunnelModal(prefill) {
     ),
     h("label", { class: "field" }, h("span", { text: "TCP MSS Clamp (0=auto)" }), mssInp)
   ];
-  const saveBtn = h("button", { class: "btn btn-amber", type: "button", text: t("save"), onClick: async function () {
+  const saveBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("save"), onClick: async () => {
     const payload = {
       name: nameInp.value.trim(),
       direction: dirSel.value,
@@ -169,7 +175,7 @@ function openNewTunnelModal(prefill) {
 function openImportModal() {
   const ta = h("textarea", { class: "input ltr-val", rows: "4", placeholder: "rd://..." });
   const resBox = h("div", { class: "hidden" });
-  const applyBtn = h("button", { class: "btn btn-amber", type: "button", text: t("apply"), onClick: async function () {
+  const applyBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("apply"), onClick: async () => {
     try {
       const res = await api("/api/v1/tunnels/import", { method: "POST", body: { link: ta.value.trim(), role: "secondary" } });
       clear(resBox);
@@ -197,8 +203,8 @@ async function openShareModal(name) {
       h("div", { class: "code-box", text: cmd })
     ];
     openModal(t("share_qr") + " — " + name, nodes, [
-      h("button", { class: "btn btn-ghost", type: "button", text: "Copy rd://", onClick: function () { copyText(data.link); } }),
-      h("button", { class: "btn btn-amber", type: "button", text: "Copy CLI", onClick: function () { copyText(cmd); } })
+      h("button", { class: "btn btn-ghost", type: "button", text: "Copy rd://", onClick: () => { copyText(data.link); } }),
+      h("button", { class: "btn btn-amber", type: "button", text: "Copy CLI", onClick: () => { copyText(cmd); } })
     ]);
   } catch (e) { toast(e.message, "err"); }
 }
@@ -208,22 +214,22 @@ function openEditModal(tn) {
   const presetInp = h("input", { class: "input ltr-val", type: "text", value: tn.preset || "balance" });
   const quotaInp = h("input", { class: "input ltr-val", type: "number", step: "0.1", value: String(tn.quota_gb || 0) });
   const mssInp = h("input", { class: "input ltr-val", type: "number", value: String(tn.tcp_mss_clamp || 0) });
-  const buildPayload = function () {
+  const buildPayload = () => {
     return {
       name: tn.name, peer_id: tn.peer_id, enabled: tn.enabled, direction: tn.direction,
       endpoint: epInp.value.trim(), preset: presetInp.value.trim(),
       quota_gb: Number(quotaInp.value) || 0, tcp_mss_clamp: Number(mssInp.value) || 0, carry_udp: true
     };
   };
-  const reviewBtn = h("button", { class: "btn btn-amber", type: "button", text: t("review_changes"), onClick: async function () {
+  const reviewBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("review_changes"), onClick: async () => {
     const payload = buildPayload();
     try {
       const dry = await api("/api/v1/tunnels/" + encodeURIComponent(tn.name) + "?dry_run=true", { method: "PUT", body: payload });
       const diffs = dry.diff || [];
-      const diffNodes = diffs.length === 0 ? [h("p", { class: "muted", text: "No changes." })] : diffs.map(function (d) {
+      const diffNodes = diffs.length === 0 ? [h("p", { class: "muted", text: "No changes." })] : diffs.map((d) => {
         return h("div", { class: "diff-row ltr-val" }, h("strong", { text: d.field }), h("span", { class: "muted", text: d.old || "—" }), h("span", { style: "color:var(--amber)", text: d.new || "—" }));
       });
-      const confirmBtn = h("button", { class: "btn btn-amber", type: "button", text: t("apply"), onClick: async function () {
+      const confirmBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("apply"), onClick: async () => {
         try {
           await api("/api/v1/tunnels/" + encodeURIComponent(tn.name), { method: "PUT", body: payload });
           closeModal();
@@ -257,7 +263,7 @@ async function toggleTunnel(tn) {
 function confirmDelete(name) {
   openModal(t("del") + " — " + name, [h("p", { class: "muted", text: "Atomically remove tunnel from tunnels.yaml (.bak saved)?" })], [
     h("button", { class: "btn btn-ghost", type: "button", text: t("cancel"), onClick: closeModal }),
-    h("button", { class: "btn btn-danger", type: "button", text: t("del"), onClick: async function () {
+    h("button", { "data-control": true, class: "btn btn-danger", type: "button", text: t("del"), onClick: async () => {
       try {
         await api("/api/v1/tunnels/" + encodeURIComponent(name), { method: "DELETE" });
         closeModal();
@@ -276,7 +282,7 @@ function renderCoordSnapshot(snap) {
     clear(codeBox);
     codeBox.classList.remove("hidden");
     codeBox.appendChild(h("div", { text: snap.join_command }));
-    codeBox.appendChild(h("button", { class: "btn btn-ghost btn-sm", type: "button", style: "margin-top:8px", text: t("copy"), onClick: function () { copyText(snap.join_command); } }));
+    codeBox.appendChild(h("button", { class: "btn btn-ghost btn-sm", type: "button", style: "margin-top:8px", text: t("copy"), onClick: () => { copyText(snap.join_command); } }));
   }
   const meta = $("coord-meta");
   clear(meta);
@@ -302,7 +308,7 @@ function renderCoordSnapshot(snap) {
     const pick = snap.best.recommended_direction === "direct" && bd ? bd : br || bd;
     const pickDir = pick === bd ? "direct" : "reverse";
     win.appendChild(h("div", { class: "btn-row", style: "margin-top:12px" },
-      h("button", { class: "btn btn-amber", type: "button", text: t("create_winner"), onClick: function () {
+      h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("create_winner"), onClick: () => {
         switchView("tunnels");
         openNewTunnelModal({ protocol: pick.protocol, direction: pickDir, preset: snap.best.recommended_preset || "balance", tcp_mss_clamp: snap.best.tcp_mss_clamp || 0 });
       }})
@@ -318,7 +324,7 @@ function renderCoordTable(el, rows) {
     el.appendChild(h("p", { class: "muted", text: "Waiting for coordinator measurements…" }));
     return;
   }
-  const bodyRows = rows.map(function (r) {
+  const bodyRows = rows.map((r) => {
     return h("tr", null,
       h("td", { class: "ltr-val", text: r.protocol }),
       h("td", null, h("span", { class: pillClass(r.status), text: r.status || "PENDING" })),
@@ -332,7 +338,7 @@ function renderCoordTable(el, rows) {
     );
   });
   el.appendChild(h("table", null,
-    h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up", "Down", "Score", "Note"].map(function (lbl) { return h("th", { text: lbl }); }))),
+    h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up", "Down", "Score", "Note"].map((lbl) => { return h("th", { text: lbl }); }))),
     h("tbody", null, bodyRows)
   ));
 }
@@ -343,7 +349,7 @@ function stopCoordPoll() {
 
 function startCoordPoll() {
   if (state.coordPoll) return;
-  state.coordPoll = setInterval(async function () {
+  state.coordPoll = setInterval(async () => {
     try {
       const s = await api("/api/v1/test/status");
       if (s && s.phase) {
@@ -355,13 +361,13 @@ function startCoordPoll() {
 }
 
 function connectCoordSSE() {
-  api("/api/v1/test/status").then(function (s) {
+  api("/api/v1/test/status").then((s) => {
     if (s && s.phase && s.phase !== "idle") renderCoordSnapshot(s);
-  }).catch(function () {});
+  }).catch(() => {});
   if (state.sse) return;
   try {
     state.sse = new EventSource(apiURL("/api/v1/test/stream"), { withCredentials: true });
-    state.sse.onmessage = function (ev) {
+    state.sse.onmessage = (ev) => {
       stopCoordPoll();
       try {
         const s = JSON.parse(ev.data);
@@ -369,7 +375,7 @@ function connectCoordSSE() {
         if (s.done && state.sse) { state.sse.close(); state.sse = null; }
       } catch (_) {}
     };
-    state.sse.onerror = function () {
+    state.sse.onerror = () => {
       if (state.sse) { state.sse.close(); state.sse = null; }
       if (!state.coordSnap || !state.coordSnap.done) startCoordPoll();
     };
@@ -391,9 +397,9 @@ async function renderSettings() {
       checks.sort(function (a, b) { return priority[a.status] - priority[b.status]; });
       box.appendChild(h("div", { class: "card-head" },
         h("h3", { class: "ltr-val", text: "Overall: " + (rep.overall_status || "UNKNOWN") }),
-        h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("copy_masked"), onClick: function () { copyText(JSON.stringify(rep, null, 2)); } })
+        h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("copy_masked"), onClick: () => { copyText(JSON.stringify(rep, null, 2)); } })
       ));
-      checks.forEach(function (c) {
+      checks.forEach((c) => {
         const hint = state.lang === "fa" && c.suggestion_fa ? c.suggestion_fa : c.suggestion;
         box.appendChild(h("div", { style: "display:flex;flex-wrap:wrap;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);align-items:baseline" },
           h("span", { class: pillClass(c.status), text: c.status }),
@@ -409,15 +415,15 @@ async function renderSettings() {
   if (state.subtab === "proxy") {
     try {
       const st = await api("/api/v1/proxy/status");
-      const kindSel = h("select", { class: "input ltr-val" }, h("option", { value: "socks5", text: "socks5" }), h("option", { value: "http", text: "http" }));
-      const bindInp = h("input", { class: "input ltr-val", type: "text", value: st.bind || "127.0.0.1:1080" });
+      const kindSel = h("select", { "data-control": true, class: "input ltr-val" }, h("option", { value: "socks5", text: "socks5" }), h("option", { value: "http", text: "http" }));
+      const bindInp = h("input", { "data-control": true, class: "input ltr-val", type: "text", value: st.bind || "127.0.0.1:1080" });
       box.appendChild(h("div", { class: "muted ltr-val", style: "margin-bottom:12px", text: "Enabled: " + Boolean(st.enabled) + " · Bind: " + (st.bind || "—") }));
       box.appendChild(h("div", { class: "split-grid" }, h("label", { class: "field" }, h("span", { text: "Kind" }), kindSel), h("label", { class: "field" }, h("span", { text: "Bind" }), bindInp)));
       box.appendChild(h("div", { class: "btn-row" },
-        h("button", { class: "btn btn-amber", type: "button", text: t("enable"), onClick: async function () {
+        h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("enable"), onClick: async () => {
           try { await api("/api/v1/proxy", { method: "POST", body: { action: "enable", kind: kindSel.value, bind: bindInp.value.trim() } }); toast("Proxy enabled"); renderSettings(); } catch (e) { toast(e.message, "err"); }
         }}),
-        h("button", { class: "btn btn-danger", type: "button", text: t("disable"), onClick: async function () {
+        h("button", { "data-control": true, class: "btn btn-danger", type: "button", text: t("disable"), onClick: async () => {
           try { await api("/api/v1/proxy", { method: "POST", body: { action: "disable" } }); toast("Proxy disabled"); renderSettings(); } catch (e) { toast(e.message, "err"); }
         }})
       ));
@@ -442,7 +448,7 @@ async function renderSettings() {
     const cap = await api("/api/v1/system/capabilities");
     capRow = h("div", { class: "btn-row" },
       h("span", { class: pillClass(cap.enabled ? "ok" : "warn"), text: "CAP_NET_RAW: " + (cap.status || (cap.enabled ? "ENABLED" : "MISSING")) }),
-      h("button", { class: "btn btn-amber btn-sm", type: "button", text: "Enable CAP_NET_RAW (1-Click)", onClick: async function () {
+      h("button", { "data-control": true, class: "btn btn-amber btn-sm", type: "button", text: "Enable CAP_NET_RAW (1-Click)", onClick: async () => {
         try {
           await api("/api/v1/system/capabilities", { method: "POST", body: {} });
           toast("CAP_NET_RAW enabled");

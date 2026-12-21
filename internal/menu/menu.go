@@ -101,12 +101,13 @@ func (m *Menu) Run(ctx context.Context) error {
 		m.checkTermSize()
 		m.renderHeader(ctx)
 
-		m.renderItem("1", "Setup Iran", "Create tunnel (Reverse or Direct) -> ONE rd:// link & QR")
-		m.renderItem("2", "Setup Kharej", "Paste rd:// link (1-step sync + verify) or Manual setup")
-		m.renderItem("3", "Manage", "Tunnels · Connection Test · Panel · Proxy · Doctor · Backup · System")
-		m.println()
+		m.println(m.p().muted("  MAIN MENU"))
+		m.renderItem("1", "Setup Iran", "Create a tunnel and share its rd:// link or QR")
+		m.renderItem("2", "Setup Kharej", "Use an rd:// link or configure manually")
+		m.renderItem("3", "Manage", "Tunnels, tests, panel, diagnostics and system")
 		m.renderItem("0", "Exit", "")
 		m.println()
+		m.println(m.p().muted("  Number + Enter   ? Help   q Quit"))
 
 		if flash != "" {
 			m.warn(flash)
@@ -125,6 +126,8 @@ func (m *Menu) Run(ctx context.Context) error {
 		switch strings.ToLower(strings.TrimSpace(choice)) {
 		case "":
 			continue
+		case "?":
+			flash = "1 creates a link, 2 imports it, 3 manages this node. 0 exits."
 		case "1":
 			exitEOF = m.runSetupIran(ctx, "", "", 0)
 		case "2":

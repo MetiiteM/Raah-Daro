@@ -592,7 +592,7 @@ func (s *Server) buildMux() *http.ServeMux {
 		}
 		s.handleControlAPI(s.setProfileQuota)(w, r)
 	})
-	mux.HandleFunc("/api/v1/tunnels/link", s.handleReadOnlyAPI(s.exportTunnelLink))
+	mux.HandleFunc("/api/v1/tunnels/link", s.handleLinkExport)
 	mux.HandleFunc("/api/v1/tunnels/link/apply", s.handleControlAPI(s.applyTunnelLink))
 	mux.HandleFunc("/api/v1/tunnels/", s.handleTunnelsSubroute)
 

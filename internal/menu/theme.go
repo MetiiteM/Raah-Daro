@@ -12,11 +12,13 @@ import (
 
 	"raah-daro/internal/api"
 	"raah-daro/internal/panel"
+	"raah-daro/internal/setuplink"
 	"raah-daro/internal/store"
+	"raah-daro/internal/transport"
 	"raah-daro/internal/tunnels"
 )
 
-// palette defines the distinct Raah-Daro v2 amber / emerald / cyan terminal grammar.
+// Keep status meaning legible with either ANSI 16 colors or true color.
 type palette struct {
 	noColor bool
 }
@@ -28,11 +30,17 @@ func (p palette) wrap(code, s string) string {
 	return "\033[" + code + "m" + s + "\033[0m"
 }
 
-func (p palette) amber(s string) string   { return p.wrap("1;38;5;214", s) }
-func (p palette) emerald(s string) string { return p.wrap("1;38;5;42", s) }
-func (p palette) cyan(s string) string    { return p.wrap("38;5;80", s) }
-func (p palette) muted(s string) string   { return p.wrap("38;5;245", s) }
-func (p palette) danger(s string) string  { return p.wrap("1;38;5;203", s) }
+func (p palette) tint(ansi, rgb, s string) string {
+	if os.Getenv("COLORTERM") == "truecolor" || os.Getenv("COLORTERM") == "24bit" {
+		return p.wrap("38;2;"+rgb, s)
+	}
+	return p.wrap(ansi, s)
+}
+func (p palette) amber(s string) string   { return p.tint("93", "255;191;85", s) }
+func (p palette) emerald(s string) string { return p.tint("92", "86;231;191", s) }
+func (p palette) cyan(s string) string    { return p.tint("96", "181;255;234", s) }
+func (p palette) muted(s string) string   { return p.tint("37", "158;179;196", s) }
+func (p palette) danger(s string) string  { return p.tint("91", "255;124;124", s) }
 func (p palette) bold(s string) string    { return p.wrap("1", s) }
 
 // MenuChoice defines one selectable item in promptChoice.
@@ -42,7 +50,9 @@ type MenuChoice struct {
 	IsDefault bool
 }
 
-func (m *Menu) p() palette { return palette{noColor: m.opts.NoColor} }
+func (m *Menu) p() palette {
+	return palette{noColor: m.opts.NoColor || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb"}
+}
 
 func (m *Menu) printf(format string, args ...any) {
 	_, _ = fmt.Fprintf(m.out, format, args...)
@@ -88,17 +98,17 @@ func (m *Menu) roleLabel() string {
 	}
 }
 
-func (m *Menu) rolePill() string {
-	p := m.p()
-	r := m.roleLabel()
-	switch r {
-	case "IRAN / PRIMARY":
-		return p.emerald("[" + r + "]")
-	case "KHAREJ / SECONDARY":
-		return p.cyan("[" + r + "]")
-	default:
-		return p.amber("[" + r + "]")
+func (m *Menu) width() int {
+	if f, ok := m.out.(*os.File); ok {
+		if n, err := fdTermCols(f.Fd()); err == nil {
+			return min(n, 104)
+		}
 	}
+	return 80
+}
+
+func (m *Menu) divider() {
+	m.println(m.p().muted("  " + strings.Repeat("─", max(0, m.width()-4))))
 }
 
 func (m *Menu) renderHeader(ctx context.Context) {
@@ -107,29 +117,18 @@ func (m *Menu) renderHeader(ctx context.Context) {
 	if ver == "" {
 		ver = "v2.0"
 	}
-	daemonState := "OFF"
-	if m.svc != nil && m.svc.Available() {
-		if m.svc.IsActive(m.opts.ServiceName) == "active" {
-			daemonState = "ACTIVE"
-		}
-	} else {
-		cctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-		if _, err := api.NewClient(m.opts.SocketPath).GetStatus(cctx); err == nil {
-			daemonState = "ACTIVE"
-		}
-		cancel()
-	}
-	stateStr := p.danger(daemonState)
-	if daemonState == "ACTIVE" {
-		stateStr = p.emerald(daemonState)
-	}
-	up, total := 0, 0
-	if f, _, _, err := tunnels.ReadProfiles(filepath.Join(m.opts.DataDir, "tunnels.yaml")); err == nil {
-		total = len(f.Tunnels)
-		for _, prof := range f.Tunnels {
-			if prof.Enabled == nil || *prof.Enabled {
-				up++
-			}
+	cctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	status, err := api.NewClient(m.opts.SocketPath).GetStatus(cctx)
+	cancel()
+	state := p.amber("UNKNOWN")
+	if err == nil && status != nil {
+		state = p.emerald("RUNNING")
+	} else if m.svc != nil && m.svc.Available() {
+		switch m.svc.IsActive(m.opts.ServiceName) {
+		case "active":
+			state = p.emerald("RUNNING")
+		case "inactive", "failed":
+			state = p.danger("OFF")
 		}
 	}
 	panelURL := "disabled"
@@ -148,33 +147,105 @@ func (m *Menu) renderHeader(ctx context.Context) {
 		}
 	}
 
-	line := strings.Repeat("─", 68)
-	m.println(p.cyan("  ┌" + line + "┐"))
-	m.printf("  │  %s %-10s  %s\n", p.amber("RAAH-DARO"), p.muted(ver), m.rolePill())
-	m.printf("  │  Daemon: %s   ·   Tunnels: %s   ·   Panel: %s\n",
-		stateStr,
-		p.bold(fmt.Sprintf("%d UP / %d Total", up, total)),
-		p.muted(panelURL))
-	m.println(p.cyan("  └" + line + "┘"))
-	m.println()
+	width := m.width()
+	m.printf("  %s   %s  %s\n", p.emerald("╭─────╮"), p.emerald("RAAH-DARO"), p.muted(ver))
+	m.printf("  %s   %s\n", p.emerald("│  \\  │"), p.muted("Tunnel manager"))
+	m.printf("  %s   %s\n", p.emerald("│ /   │"), p.cyan(m.roleLabel()))
+	m.divider()
+	f, _, _, readErr := tunnels.ReadProfiles(filepath.Join(m.opts.DataDir, "tunnels.yaml"))
+	count := strconv.Itoa(len(f.Tunnels))
+	if readErr != nil {
+		count = "?"
+	}
+	m.printf("  Daemon: %s   Tunnels: %s\n", state, p.bold(count))
+	m.printf("  Panel: %s\n", p.muted(panelURL))
+	if status != nil {
+		m.printf("  Paths: %d   Streams: %d\n", status.ActivePathsCount, status.Totals.ActiveStreams)
+	}
+	m.divider()
+	if readErr != nil {
+		m.warn("Cannot read tunnels.yaml")
+	} else {
+		m.profileSummary(width, f.Tunnels, status)
+	}
+	if status != nil {
+		m.divider()
+		m.printf("  %s  RX %.1f MiB  TX %.1f MiB\n", p.muted("TOTAL"), float64(status.Totals.BytesReceived)/(1<<20), float64(status.Totals.BytesSent)/(1<<20))
+	}
+	m.divider()
+}
+
+// Configured profiles can be enabled while their peers are unreachable.
+// Only daemon observations are evidence of a live path.
+func (m *Menu) profileSummary(width int, profiles []tunnels.Profile, status *api.StatusResponse) {
+	p := m.p()
+	if len(profiles) == 0 {
+		m.println(p.muted("  No tunnels configured."))
+		return
+	}
+	live := map[string]tunnels.Status{}
+	if status != nil {
+		for _, s := range status.Profiles {
+			live[s.Name] = s
+		}
+	}
+	row := func(name, proto, dir, rtt, state string) {
+		if width < 72 {
+			m.printf("  %-14s %s\n", shortHex(name, 13), state)
+			return
+		}
+		m.printf("  %-*s %-16s %-10s %8s  %s\n", width-55, shortHex(name, width-56), shortHex(proto, 15), shortHex(dir, 9), rtt, state)
+	}
+	row("PROFILE", "PROTO", "DIRECTION", "RTT", p.muted("STATE"))
+	for _, prof := range profiles[:min(len(profiles), 3)] {
+		ep, _ := transport.ParseEndpoint(prof.Endpoint)
+		state, rtt := "UNKNOWN", "--"
+		switch {
+		case prof.Enabled != nil && !*prof.Enabled:
+			state = "OFF"
+		case prof.Peer == setuplink.PendingPeerSentinel:
+			state = "UNPAIRED"
+		default:
+			if s, ok := live[prof.Name]; ok && s.State != "" {
+				state = s.State
+				if s.RTT > 0 {
+					rtt = fmt.Sprintf("%.0fms", s.RTT)
+				}
+			}
+		}
+		switch state {
+		case "UP":
+			state = p.emerald(state)
+		case "OFF":
+			state = p.muted(state)
+		case "ERROR", "DOWN":
+			state = p.danger(state)
+		default:
+			state = p.amber(state)
+		}
+		row(prof.Name, transport.DisplayName(ep.Carrier), prof.Direction, rtt, state)
+	}
+	if len(profiles) > 3 {
+		m.printf("  +%d more in Manage > Tunnels\n", len(profiles)-3)
+	}
 }
 
 func (m *Menu) renderSectionTitle(code, title, subtitle string) {
 	p := m.p()
-	m.printf("  %s %s\n", p.amber("["+code+"]"), p.bold(title))
+	m.printf("  %s %s\n", p.emerald("["+code+"]"), p.bold(title))
 	if subtitle != "" {
 		m.printf("      %s\n", p.muted(subtitle))
 	}
-	m.println(p.cyan("  " + strings.Repeat("─", 64)))
+	m.divider()
 }
 
 func (m *Menu) renderItem(key, title, desc string) {
 	p := m.p()
-	if desc == "" {
-		m.printf("    %s  %s\n", p.amber("["+key+"]"), p.bold(title))
+	if desc == "" || m.width() < 64 {
+		m.printf("    %s  %s\n", p.emerald("["+key+"]"), p.bold(title))
 		return
 	}
-	m.printf("    %s  %-22s %s\n", p.amber("["+key+"]"), p.bold(title), p.muted("— "+desc))
+	m.printf("    %s  %s %s\n", p.emerald("["+key+"]"), p.bold(fmt.Sprintf("%-22s", title)), p.muted(shortHex(desc, m.width()-34)))
 }
 
 func (m *Menu) promptLine(label, defVal string) (string, error) {
@@ -260,7 +331,11 @@ func shortHex(s string, n int) string {
 	if len(s) <= n || n <= 0 {
 		return s
 	}
-	return s[:n] + "…"
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 func orDash(s string) string {

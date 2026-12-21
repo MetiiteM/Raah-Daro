@@ -1,26 +1,30 @@
 const I18N = {
   fa: {
-    login_title: "ورود به پنل راه درو",
-    login_sub: "احراز هویت امن برای مدیریت تانل‌ها",
+    login_title: "ورود به پنل راه‌درو",
+    login_sub: "احراز هویت امن برای مدیریت تونل‌ها",
     username: "نام کاربری",
     password: "رمز عبور",
     totp_opt: "کد ۲FA (اختیاری)",
     sign_in: "ورود",
     logout: "خروج",
     nav_dashboard: "داشبورد",
-    nav_tunnels: "تانل‌ها",
+    nav_tunnels: "تونل‌ها",
     nav_test: "تست اتصال",
     nav_settings: "تنظیمات و عیب‌یابی",
     offline: "آفلاین",
+    access_pending: "بررسی دسترسی…",
+    access_unknown: "دسترسی نامشخص",
+    access_read: "فقط خواندنی",
+    access_write: "امکان تغییر",
     online: "آنلاین",
     quick_actions: "دسترسی سریع",
-    new_tunnel: "+ تانل جدید",
+    new_tunnel: "+ تونل جدید",
     import_rd: "ایمپورت rd://",
-    refresh: "بروزرسانی",
+    refresh: "به‌روزرسانی",
     run_conn_test: "اجرای تست اتصال",
     run_doctor: "اجرای عیب‌یابی",
-    tunnels_summary: "خلاصه تانل‌ها",
-    active_tunnels: "تانل‌های فعال",
+    tunnels_summary: "خلاصه تونل‌ها",
+    active_tunnels: "تونل‌های فعال",
     live_throughput: "ترافیک لحظه‌ای",
     avg_rtt: "میانگین پینگ",
     daemon_status: "وضعیت سرویس",
@@ -35,7 +39,7 @@ const I18N = {
     tab_proxy: "پروکسی محلی",
     tab_access: "دسترسی و امنیت",
     tab_system: "بکاپ و سیستم",
-    no_tunnels: "هیچ تانلی ثبت نشده است.",
+    no_tunnels: "هیچ تونلی ثبت نشده است.",
     share_qr: "اشتراک rd://",
     edit: "ویرایش",
     enable: "فعال",
@@ -47,7 +51,7 @@ const I18N = {
     save: "ذخیره",
     apply: "اعمال",
     review_changes: "بازبینی تغییرات",
-    create_winner: "ساخت تانل با برنده",
+    create_winner: "ساخت تونل با برنده",
     copy_masked: "کپی گزارش ماسک‌شده"
   },
   en: {
@@ -63,6 +67,10 @@ const I18N = {
     nav_test: "Connection Test",
     nav_settings: "Settings & Doctor",
     offline: "Offline",
+    access_pending: "Checking access…",
+    access_unknown: "Access unknown",
+    access_read: "Read-only",
+    access_write: "Can edit",
     online: "Online",
     quick_actions: "Quick Actions",
     new_tunnel: "+ New Tunnel",
@@ -113,6 +121,7 @@ const state = {
   view: "dashboard",
   subtab: "doctor",
   status: null,
+  access: "access_pending",
   tunnels: [],
   coordSnap: null,
   sse: null,
@@ -134,10 +143,10 @@ function clear(node) {
   }
 }
 
-function h(tag, attrs) {
+function h(tag, attrs, ...children) {
   const node = document.createElement(tag);
   if (attrs) {
-    Object.keys(attrs).forEach(function (k) {
+    Object.keys(attrs).forEach((k) => {
       const v = attrs[k];
       if (v === null || v === undefined || v === false) return;
       if (k === "text") node.textContent = String(v);
@@ -147,18 +156,51 @@ function h(tag, attrs) {
       else node.setAttribute(k, String(v));
     });
   }
-  for (let i = 2; i < arguments.length; i++) {
-    const child = arguments[i];
-    if (child === null || child === undefined || child === false) continue;
-    if (Array.isArray(child)) {
-      child.forEach(function (c) {
-        if (c) node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
-      });
-    } else {
-      node.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
-    }
-  }
+  if (attrs && attrs["data-control"]) applyControlPermission(node);
+  node.append(...children.flat().filter(x => x != null && x !== false));
   return node;
+}
+
+let permissionRequest = 0;
+
+function applyControlPermission(node) {
+  node.disabled = state.access !== "access_write";
+  if (node.disabled) {
+    node.title = t(state.access);
+    node.setAttribute("aria-describedby", "permission-pill");
+  } else {
+    node.removeAttribute("title");
+    node.removeAttribute("aria-describedby");
+  }
+}
+
+function applyPermissions() {
+  const badge = $("permission-pill");
+  badge.textContent = t(state.access);
+  badge.className = pillClass(state.access === "access_write" ? "ok" : "warn");
+  ["qa-new-tunnel", "qa-run-test", "btn-new-tunnel", "btn-import-link",
+    "btn-coord-start", "btn-coord-stop", "btn-coord-join", "coord-host-ip",
+    "coord-depth", "coord-scope", "coord-join-code"].forEach((id) => {
+    applyControlPermission($(id));
+  });
+  document.querySelectorAll("[data-control]").forEach(applyControlPermission);
+}
+
+function resetPermissions() {
+  permissionRequest++;
+  state.access = "access_pending";
+  applyPermissions();
+}
+
+async function refreshPermissions() {
+  resetPermissions();
+  const request = permissionRequest;
+  let caps;
+  try { caps = await api("/api/v1/capabilities"); } catch (_) { caps = null; }
+  if (request !== permissionRequest) return;
+  state.access = caps && typeof caps.controls_enabled === "boolean"
+    ? (caps.controls_enabled ? "access_write" : "access_read") : "access_unknown";
+  applyPermissions();
 }
 
 function toast(msg, kind) {
@@ -168,7 +210,7 @@ function toast(msg, kind) {
   el.style.borderColor = kind === "err" ? "rgba(239,68,68,0.5)" : "rgba(16,185,129,0.5)";
   el.classList.remove("hidden");
   clearTimeout(toast._t);
-  toast._t = setTimeout(function () { el.classList.add("hidden"); }, 3000);
+  toast._t = setTimeout(() => { el.classList.add("hidden"); }, 3000);
 }
 
 function apiURL(path) {
@@ -179,6 +221,10 @@ function apiURL(path) {
 
 async function api(path, opts) {
   const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
+  // Exporting a setup link can issue a one-time pairing code even on GET.
+  const mutation = /^\/api\/v1\/tunnels\/(?:[^/]+\/)?link(?:\?|$)/.test(path) ||
+    (!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !path.startsWith("/api/v1/auth/"));
+  if (mutation && state.access !== "access_write") throw new Error(t(state.access));
   if (o.body && typeof o.body === "object") {
     o.headers["Content-Type"] = "application/json";
     o.body = JSON.stringify(o.body);
@@ -187,6 +233,7 @@ async function api(path, opts) {
   let data = null;
   try { data = await res.json(); } catch (_) { data = null; }
   if (!res.ok) {
+    if (mutation && res.status === 405) refreshPermissions();
     throw new Error((data && data.error) || ("HTTP " + res.status));
   }
   return data;
@@ -213,7 +260,7 @@ function fmtUptime(sec) {
 
 function copyText(str) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(str).then(function () { toast(t("copied")); }).catch(function () { toast(str); });
+    navigator.clipboard.writeText(str).then(() => { toast(t("copied")); }).catch(() => { toast(str); });
   } else {
     toast(t("copied"));
   }
@@ -225,8 +272,8 @@ function openModal(title, bodyNodes, footNodes) {
   const mf = $("modal-foot");
   clear(mb);
   clear(mf);
-  (bodyNodes || []).forEach(function (n) { if (n) mb.appendChild(n); });
-  (footNodes || []).forEach(function (n) { if (n) mf.appendChild(n); });
+  (bodyNodes || []).forEach((n) => { if (n) mb.appendChild(n); });
+  (footNodes || []).forEach((n) => { if (n) mf.appendChild(n); });
   $("modal-backdrop").classList.remove("hidden");
 }
 

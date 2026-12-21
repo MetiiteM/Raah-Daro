@@ -27,7 +27,7 @@ func (m *Menu) runManage(ctx context.Context) bool {
 			return false
 		}
 		m.clearScreen()
-		m.renderSectionTitle("3", "Manage", "Flat operations — zero deep nesting")
+		m.renderSectionTitle("3", "Manage", "Select an operation or press Enter to go back.")
 		m.println()
 		m.renderItem("1", "Tunnels", "Table · Add · Import rd:// · Edit w/ diff · Verify · Logs")
 		m.renderItem("2", "Connection Test", "Iran coordinator · Live in-place dual-sync · Winner pre-fill")
@@ -180,7 +180,7 @@ func (m *Menu) manageSingleTunnel(ctx context.Context, tPath, rev string, prof t
 	m.renderItem("2", "Start / Stop / Restart", "toggle enabled & restart daemon")
 	m.renderItem("3", "Edit with Diff Preview", "endpoint, preset, quota, MSS")
 	m.renderItem("4", "Verify Handshake", "real mTLS check & root cause")
-	m.renderItem("5", "Live Logs", "tail daemon journal")
+	m.renderItem("5", "Recent Daemon Logs", "last 30 journal lines across all tunnels")
 	m.renderItem("6", "Delete with Confirm", "atomic removal with .bak copy")
 	if prof.Peer == setuplink.PendingPeerSentinel {
 		m.renderItem("r", "Repair pairing", "bind this profile to an existing trusted peer")

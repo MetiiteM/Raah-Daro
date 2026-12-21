@@ -114,19 +114,11 @@ func (s *Server) handleTunnelsSubroute(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		if !s.requireAuth(w, r) {
-			return
-		}
 		rCopy := r.Clone(r.Context())
 		q := rCopy.URL.Query()
 		q.Set("name", name)
 		rCopy.URL.RawQuery = q.Encode()
-		payload, err := s.exportTunnelLink(r.Context(), rCopy)
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, payload)
+		s.handleLinkExport(w, rCopy)
 		return
 	}
 	if len(parts) != 1 {

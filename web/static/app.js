@@ -2,27 +2,31 @@
 "use strict";
 const I18N = {
 fa: {
-login_title: "ورود به پنل راه درو",
-login_sub: "احراز هویت امن برای مدیریت تانل‌ها",
+login_title: "ورود به پنل راه‌درو",
+login_sub: "احراز هویت امن برای مدیریت تونل‌ها",
 username: "نام کاربری",
 password: "رمز عبور",
 totp_opt: "کد ۲FA (اختیاری)",
 sign_in: "ورود",
 logout: "خروج",
 nav_dashboard: "داشبورد",
-nav_tunnels: "تانل‌ها",
+nav_tunnels: "تونل‌ها",
 nav_test: "تست اتصال",
 nav_settings: "تنظیمات و عیب‌یابی",
 offline: "آفلاین",
+access_pending: "بررسی دسترسی…",
+access_unknown: "دسترسی نامشخص",
+access_read: "فقط خواندنی",
+access_write: "امکان تغییر",
 online: "آنلاین",
 quick_actions: "دسترسی سریع",
-new_tunnel: "+ تانل جدید",
+new_tunnel: "+ تونل جدید",
 import_rd: "ایمپورت rd://",
-refresh: "بروزرسانی",
+refresh: "به‌روزرسانی",
 run_conn_test: "اجرای تست اتصال",
 run_doctor: "اجرای عیب‌یابی",
-tunnels_summary: "خلاصه تانل‌ها",
-active_tunnels: "تانل‌های فعال",
+tunnels_summary: "خلاصه تونل‌ها",
+active_tunnels: "تونل‌های فعال",
 live_throughput: "ترافیک لحظه‌ای",
 avg_rtt: "میانگین پینگ",
 daemon_status: "وضعیت سرویس",
@@ -37,7 +41,7 @@ tab_doctor: "عیب‌یابی (Doctor)",
 tab_proxy: "پروکسی محلی",
 tab_access: "دسترسی و امنیت",
 tab_system: "بکاپ و سیستم",
-no_tunnels: "هیچ تانلی ثبت نشده است.",
+no_tunnels: "هیچ تونلی ثبت نشده است.",
 share_qr: "اشتراک rd://",
 edit: "ویرایش",
 enable: "فعال",
@@ -49,7 +53,7 @@ cancel: "انصراف",
 save: "ذخیره",
 apply: "اعمال",
 review_changes: "بازبینی تغییرات",
-create_winner: "ساخت تانل با برنده",
+create_winner: "ساخت تونل با برنده",
 copy_masked: "کپی گزارش ماسک‌شده"
 },
 en: {
@@ -65,6 +69,10 @@ nav_tunnels: "Tunnels",
 nav_test: "Connection Test",
 nav_settings: "Settings & Doctor",
 offline: "Offline",
+access_pending: "Checking access…",
+access_unknown: "Access unknown",
+access_read: "Read-only",
+access_write: "Can edit",
 online: "Online",
 quick_actions: "Quick Actions",
 new_tunnel: "+ New Tunnel",
@@ -113,6 +121,7 @@ lang: localStorage.getItem("rd_lang") || "fa",
 view: "dashboard",
 subtab: "doctor",
 status: null,
+access: "access_pending",
 tunnels: [],
 coordSnap: null,
 sse: null,
@@ -130,10 +139,10 @@ while (node && node.firstChild) {
 node.removeChild(node.firstChild);
 }
 }
-function h(tag, attrs) {
+function h(tag, attrs, ...children) {
 const node = document.createElement(tag);
 if (attrs) {
-Object.keys(attrs).forEach(function (k) {
+Object.keys(attrs).forEach((k) => {
 const v = attrs[k];
 if (v === null || v === undefined || v === false) return;
 if (k === "text") node.textContent = String(v);
@@ -143,18 +152,46 @@ else if (v === true) node.setAttribute(k, "");
 else node.setAttribute(k, String(v));
 });
 }
-for (let i = 2; i < arguments.length; i++) {
-const child = arguments[i];
-if (child === null || child === undefined || child === false) continue;
-if (Array.isArray(child)) {
-child.forEach(function (c) {
-if (c) node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
-});
-} else {
-node.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
-}
-}
+if (attrs && attrs["data-control"]) applyControlPermission(node);
+node.append(...children.flat().filter(x => x != null && x !== false));
 return node;
+}
+let permissionRequest = 0;
+function applyControlPermission(node) {
+node.disabled = state.access !== "access_write";
+if (node.disabled) {
+node.title = t(state.access);
+node.setAttribute("aria-describedby", "permission-pill");
+} else {
+node.removeAttribute("title");
+node.removeAttribute("aria-describedby");
+}
+}
+function applyPermissions() {
+const badge = $("permission-pill");
+badge.textContent = t(state.access);
+badge.className = pillClass(state.access === "access_write" ? "ok" : "warn");
+["qa-new-tunnel", "qa-run-test", "btn-new-tunnel", "btn-import-link",
+"btn-coord-start", "btn-coord-stop", "btn-coord-join", "coord-host-ip",
+"coord-depth", "coord-scope", "coord-join-code"].forEach((id) => {
+applyControlPermission($(id));
+});
+document.querySelectorAll("[data-control]").forEach(applyControlPermission);
+}
+function resetPermissions() {
+permissionRequest++;
+state.access = "access_pending";
+applyPermissions();
+}
+async function refreshPermissions() {
+resetPermissions();
+const request = permissionRequest;
+let caps;
+try { caps = await api("/api/v1/capabilities"); } catch (_) { caps = null; }
+if (request !== permissionRequest) return;
+state.access = caps && typeof caps.controls_enabled === "boolean"
+? (caps.controls_enabled ? "access_write" : "access_read") : "access_unknown";
+applyPermissions();
 }
 function toast(msg, kind) {
 const el = $("toast");
@@ -163,7 +200,7 @@ el.className = "toast";
 el.style.borderColor = kind === "err" ? "rgba(239,68,68,0.5)" : "rgba(16,185,129,0.5)";
 el.classList.remove("hidden");
 clearTimeout(toast._t);
-toast._t = setTimeout(function () { el.classList.add("hidden"); }, 3000);
+toast._t = setTimeout(() => { el.classList.add("hidden"); }, 3000);
 }
 function apiURL(path) {
 let base = window.location.pathname || "/";
@@ -172,6 +209,9 @@ return base + String(path || "").replace(/^\//, "");
 }
 async function api(path, opts) {
 const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
+const mutation = /^\/api\/v1\/tunnels\/(?:[^/]+\/)?link(?:\?|$)/.test(path) ||
+(!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !path.startsWith("/api/v1/auth/"));
+if (mutation && state.access !== "access_write") throw new Error(t(state.access));
 if (o.body && typeof o.body === "object") {
 o.headers["Content-Type"] = "application/json";
 o.body = JSON.stringify(o.body);
@@ -180,6 +220,7 @@ const res = await fetch(apiURL(path), o);
 let data = null;
 try { data = await res.json(); } catch (_) { data = null; }
 if (!res.ok) {
+if (mutation && res.status === 405) refreshPermissions();
 throw new Error((data && data.error) || ("HTTP " + res.status));
 }
 return data;
@@ -203,7 +244,7 @@ return m + "m";
 }
 function copyText(str) {
 if (navigator.clipboard && navigator.clipboard.writeText) {
-navigator.clipboard.writeText(str).then(function () { toast(t("copied")); }).catch(function () { toast(str); });
+navigator.clipboard.writeText(str).then(() => { toast(t("copied")); }).catch(() => { toast(str); });
 } else {
 toast(t("copied"));
 }
@@ -214,8 +255,8 @@ const mb = $("modal-body");
 const mf = $("modal-foot");
 clear(mb);
 clear(mf);
-(bodyNodes || []).forEach(function (n) { if (n) mb.appendChild(n); });
-(footNodes || []).forEach(function (n) { if (n) mf.appendChild(n); });
+(bodyNodes || []).forEach((n) => { if (n) mb.appendChild(n); });
+(footNodes || []).forEach((n) => { if (n) mf.appendChild(n); });
 $("modal-backdrop").classList.remove("hidden");
 }
 function closeModal() {
@@ -241,43 +282,52 @@ if (proto === "dnstt") return "dnstt://" + hp + "/t.example.com";
 if (proto === "tcp-tls" || proto === "l3") return hp;
 return proto + "://" + hp;
 }
-function renderDashboard() {
-const kpi = $("kpi-grid");
-clear(kpi);
-const total = state.tunnels.length;
-let upCount = 0;
-let rxSum = 0;
-let txSum = 0;
-let rttSum = 0;
-let rttN = 0;
-state.tunnels.forEach(function (tn) {
-if (String(tn.state).toUpperCase() === "UP" || tn.state === "CONNECTED") upCount++;
-rxSum += Number(tn.down) || 0;
-txSum += Number(tn.up) || 0;
-if (Number(tn.rtt) > 0) { rttSum += Number(tn.rtt); rttN++; }
-});
-const daemonOn = Boolean(state.status && state.status.daemon_running);
-const role = (state.status && state.status.role) || "NODE";
-const cards = [
-{ label: t("active_tunnels"), val: upCount + " / " + total, sub: "tunnels.yaml" },
-{ label: t("live_throughput"), val: rxSum.toFixed(1) + " / " + txSum.toFixed(1), sub: "↓ / ↑ Mbps" },
-{ label: t("avg_rtt"), val: rttN > 0 ? (rttSum / rttN).toFixed(1) + " ms" : "—", sub: "Ed25519 mTLS 1.3" },
-{ label: t("daemon_status"), val: daemonOn ? t("online") : t("offline"), sub: role.toUpperCase() }
-];
-cards.forEach(function (c) {
-kpi.appendChild(h("div", { class: "kpi-card" },
-h("div", { class: "kpi-label", text: c.label }),
-h("div", { class: "kpi-value ltr-val", text: c.val }),
-h("div", { class: "kpi-sub ltr-val", text: c.sub })
-));
-});
-const wrap = $("dash-tunnels-wrap");
-clear(wrap);
-if (total === 0) {
-wrap.appendChild(h("p", { class: "muted", text: t("no_tunnels") }));
-return;
+function placeholder(el) {
+if (state.tunnels.length) return false;
+const msg = state.ready ? t("no_tunnels") : state.loading ? "…" :
+state.lang === "fa" ? "دریافت تونل‌ها ناموفق بود" : "Unable to load tunnels";
+el.append(h("p", {class:"muted", text:msg, role:"status"}));
+if (!state.ready && !state.loading) el.append(h("button",{class:"btn btn-ghost",text:t("refresh"),onClick:loadAll}));
+return true;
 }
-const rows = state.tunnels.map(function (tn) {
+function renderDashboard(sample) {
+const grid = $("kpi-grid"), wrap = $("dash-tunnels-wrap");
+clear(grid);
+clear(wrap);
+const list = state.tunnels;
+const up = list.filter(x => /^(up|connected)$/i.test(x.state));
+const total = k => list.reduce((n,x) => n + (+x[k] || 0),0);
+const count = list.filter(x => x.rtt > 0).length;
+const rx = total("down"), tx = total("up");
+const valid = state.ready && state.status?.daemon_running;
+const card = (label,value) => grid.append(h("div",{class:"kpi-card"},
+h("div",{class:"kpi-label",text:label}),
+h("div",{class:"kpi-value ltr-val",text:valid ? value : "—"})));
+card(t("active_tunnels"), up.length + " / " + list.length);
+card("↓ Mbps",rx.toFixed(1));
+card("↑ Mbps",tx.toFixed(1));
+card(t("avg_rtt"),count ? (total("rtt")/count).toFixed(1)+" ms" : "—");
+const canvas = $("traffic");
+if (!valid || !list.length) traffic.length = 0;
+else if (sample) {
+traffic.push([rx,tx]);
+if (traffic.length > 60) traffic.shift();
+}
+canvas.hidden = traffic.length < 2;
+if (!canvas.hidden) {
+const ctx = canvas.getContext("2d");
+ctx.clearRect(0,0,960,100);
+const peak = Math.max(1,...traffic.flat());
+["#56e7bf","#8babff"].forEach((color,i) => {
+ctx.beginPath();
+traffic.forEach((v,j) => ctx.lineTo(960*j/(traffic.length-1),97-94*v[i]/peak));
+ctx.lineWidth = 3;
+ctx.strokeStyle = color;
+ctx.stroke();
+});
+}
+if (placeholder(wrap)) return;
+const rows = state.tunnels.map((tn) => {
 return h("tr", null,
 h("td", { class: "ltr-val", text: tn.name }),
 h("td", null, h("span", { class: pillClass(tn.state), text: tn.state || "OFF" })),
@@ -287,20 +337,17 @@ h("td", { class: "ltr-val", text: tn.rtt > 0 ? tn.rtt.toFixed(1) + " ms" : "—"
 );
 });
 wrap.appendChild(h("table", null,
-h("thead", null, h("tr", null,
-h("th", { text: "Name" }), h("th", { text: "State" }), h("th", { text: "Dir" }), h("th", { text: "Transport" }), h("th", { text: "RTT" })
-)),
+h("thead", null, h("tr", null, (state.lang === "fa" ?
+["نام","وضعیت","جهت","پروتکل","تأخیر"] :
+["Name","State","Dir","Transport","RTT"]).map(text => h("th",{text})))),
 h("tbody", null, rows)
 ));
 }
 function renderTunnels() {
 const grid = $("tunnels-grid");
 clear(grid);
-if (state.tunnels.length === 0) {
-grid.appendChild(h("div", { class: "card" }, h("p", { class: "muted", text: t("no_tunnels") })));
-return;
-}
-state.tunnels.forEach(function (tn) {
+if (placeholder(grid)) return;
+state.tunnels.forEach((tn) => {
 const quotaPct = tn.quota_gb > 0 ? Math.min(100, (Number(tn.used_bytes || 0) / (tn.quota_gb * 1e9)) * 100) : 0;
 const fillCls = "quota-fill" + (quotaPct >= 90 ? " crit" : quotaPct >= 70 ? " warn" : "");
 const card = h("article", { class: "tunnel-card" },
@@ -325,10 +372,10 @@ h("div", { class: "muted ltr-val", text: "Quota: " + fmtBytes(tn.used_bytes) + "
 h("div", { class: "quota-bar" }, h("div", { class: fillCls, style: "width:" + quotaPct.toFixed(1) + "%" }))
 ) : null,
 h("div", { class: "tc-actions" },
-h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("share_qr"), onClick: function () { openShareModal(tn.name); } }),
-h("button", { class: "btn btn-ghost btn-sm", type: "button", text: t("edit"), onClick: function () { openEditModal(tn); } }),
-h("button", { class: "btn btn-ghost btn-sm", type: "button", text: tn.enabled ? t("disable") : t("enable"), onClick: function () { toggleTunnel(tn); } }),
-h("button", { class: "btn btn-danger btn-sm", type: "button", text: t("del"), onClick: function () { confirmDelete(tn.name); } })
+h("button", { "data-control": true, class: "btn btn-amber btn-sm", type: "button", text: t("share_qr"), onClick: () => { openShareModal(tn.name); } }),
+h("button", { "data-control": true, class: "btn btn-ghost btn-sm", type: "button", text: t("edit"), onClick: () => { openEditModal(tn); } }),
+h("button", { "data-control": true, class: "btn btn-ghost btn-sm", type: "button", text: tn.enabled ? t("disable") : t("enable"), onClick: () => { toggleTunnel(tn); } }),
+h("button", { "data-control": true, class: "btn btn-danger btn-sm", type: "button", text: t("del"), onClick: () => { confirmDelete(tn.name); } })
 )
 );
 grid.appendChild(card);
@@ -342,7 +389,7 @@ h("option", { value: "reverse", text: "reverse (Kharej → Iran)" }),
 h("option", { value: "direct", text: "direct (Iran → Kharej)" })
 );
 if (pf.direction) dirSel.value = pf.direction;
-const protoSel = h("select", { class: "input ltr-val" }, TRANSPORTS.map(function (tr) {
+const protoSel = h("select", { class: "input ltr-val" }, TRANSPORTS.map((tr) => {
 const lbl = tr === "asymmetric-quic" ? "asymmetric-quic (Fake-TCP / Asymmetric Spoof)" : tr;
 return h("option", { value: tr, text: lbl });
 }));
@@ -351,11 +398,11 @@ const wpSel = h("select", { class: "input ltr-val" }, h("option", { value: "fake
 const wpWrap = h("label", { class: "field" + (protoSel.value === "asymmetric-quic" ? "" : " hidden") }, h("span", { text: "Wire Profile" }), wpSel);
 const hostInp = h("input", { class: "input ltr-val", type: "text", value: "0.0.0.0", placeholder: "0.0.0.0 or 198.51.100.20" });
 const portInp = h("input", { class: "input ltr-val", type: "number", value: String(defaultPort(protoSel.value)) });
-protoSel.addEventListener("change", function () {
+protoSel.addEventListener("change", () => {
 portInp.value = String(defaultPort(protoSel.value));
 wpWrap.classList.toggle("hidden", protoSel.value !== "asymmetric-quic");
 });
-const presetSel = h("select", { class: "input ltr-val" }, ["balance", "turbo", "aggressive", "throughput"].map(function (pr) {
+const presetSel = h("select", { class: "input ltr-val" }, ["balance", "turbo", "aggressive", "throughput"].map((pr) => {
 return h("option", { value: pr, text: pr });
 }));
 if (pf.preset) presetSel.value = pf.preset;
@@ -376,7 +423,7 @@ h("label", { class: "field" }, h("span", { text: "Quota GB (0=∞)" }), quotaInp
 ),
 h("label", { class: "field" }, h("span", { text: "TCP MSS Clamp (0=auto)" }), mssInp)
 ];
-const saveBtn = h("button", { class: "btn btn-amber", type: "button", text: t("save"), onClick: async function () {
+const saveBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("save"), onClick: async () => {
 const payload = {
 name: nameInp.value.trim(),
 direction: dirSel.value,
@@ -407,7 +454,7 @@ openModal(t("new_tunnel"), body, [h("button", { class: "btn btn-ghost", type: "b
 function openImportModal() {
 const ta = h("textarea", { class: "input ltr-val", rows: "4", placeholder: "rd://..." });
 const resBox = h("div", { class: "hidden" });
-const applyBtn = h("button", { class: "btn btn-amber", type: "button", text: t("apply"), onClick: async function () {
+const applyBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("apply"), onClick: async () => {
 try {
 const res = await api("/api/v1/tunnels/import", { method: "POST", body: { link: ta.value.trim(), role: "secondary" } });
 clear(resBox);
@@ -434,8 +481,8 @@ h("div", { class: "code-box", text: data.link }),
 h("div", { class: "code-box", text: cmd })
 ];
 openModal(t("share_qr") + " — " + name, nodes, [
-h("button", { class: "btn btn-ghost", type: "button", text: "Copy rd://", onClick: function () { copyText(data.link); } }),
-h("button", { class: "btn btn-amber", type: "button", text: "Copy CLI", onClick: function () { copyText(cmd); } })
+h("button", { class: "btn btn-ghost", type: "button", text: "Copy rd://", onClick: () => { copyText(data.link); } }),
+h("button", { class: "btn btn-amber", type: "button", text: "Copy CLI", onClick: () => { copyText(cmd); } })
 ]);
 } catch (e) { toast(e.message, "err"); }
 }
@@ -444,22 +491,22 @@ const epInp = h("input", { class: "input ltr-val", type: "text", value: tn.endpo
 const presetInp = h("input", { class: "input ltr-val", type: "text", value: tn.preset || "balance" });
 const quotaInp = h("input", { class: "input ltr-val", type: "number", step: "0.1", value: String(tn.quota_gb || 0) });
 const mssInp = h("input", { class: "input ltr-val", type: "number", value: String(tn.tcp_mss_clamp || 0) });
-const buildPayload = function () {
+const buildPayload = () => {
 return {
 name: tn.name, peer_id: tn.peer_id, enabled: tn.enabled, direction: tn.direction,
 endpoint: epInp.value.trim(), preset: presetInp.value.trim(),
 quota_gb: Number(quotaInp.value) || 0, tcp_mss_clamp: Number(mssInp.value) || 0, carry_udp: true
 };
 };
-const reviewBtn = h("button", { class: "btn btn-amber", type: "button", text: t("review_changes"), onClick: async function () {
+const reviewBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("review_changes"), onClick: async () => {
 const payload = buildPayload();
 try {
 const dry = await api("/api/v1/tunnels/" + encodeURIComponent(tn.name) + "?dry_run=true", { method: "PUT", body: payload });
 const diffs = dry.diff || [];
-const diffNodes = diffs.length === 0 ? [h("p", { class: "muted", text: "No changes." })] : diffs.map(function (d) {
+const diffNodes = diffs.length === 0 ? [h("p", { class: "muted", text: "No changes." })] : diffs.map((d) => {
 return h("div", { class: "diff-row ltr-val" }, h("strong", { text: d.field }), h("span", { class: "muted", text: d.old || "—" }), h("span", { style: "color:var(--amber)", text: d.new || "—" }));
 });
-const confirmBtn = h("button", { class: "btn btn-amber", type: "button", text: t("apply"), onClick: async function () {
+const confirmBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("apply"), onClick: async () => {
 try {
 await api("/api/v1/tunnels/" + encodeURIComponent(tn.name), { method: "PUT", body: payload });
 closeModal();
@@ -491,7 +538,7 @@ await loadAll();
 function confirmDelete(name) {
 openModal(t("del") + " — " + name, [h("p", { class: "muted", text: "Atomically remove tunnel from tunnels.yaml (.bak saved)?" })], [
 h("button", { class: "btn btn-ghost", type: "button", text: t("cancel"), onClick: closeModal }),
-h("button", { class: "btn btn-danger", type: "button", text: t("del"), onClick: async function () {
+h("button", { "data-control": true, class: "btn btn-danger", type: "button", text: t("del"), onClick: async () => {
 try {
 await api("/api/v1/tunnels/" + encodeURIComponent(name), { method: "DELETE" });
 closeModal();
@@ -509,7 +556,7 @@ if (snap.join_command) {
 clear(codeBox);
 codeBox.classList.remove("hidden");
 codeBox.appendChild(h("div", { text: snap.join_command }));
-codeBox.appendChild(h("button", { class: "btn btn-ghost btn-sm", type: "button", style: "margin-top:8px", text: t("copy"), onClick: function () { copyText(snap.join_command); } }));
+codeBox.appendChild(h("button", { class: "btn btn-ghost btn-sm", type: "button", style: "margin-top:8px", text: t("copy"), onClick: () => { copyText(snap.join_command); } }));
 }
 const meta = $("coord-meta");
 clear(meta);
@@ -533,7 +580,7 @@ if (bd) win.appendChild(h("div", { class: "muted ltr-val", text: "Best Direct: "
 const pick = snap.best.recommended_direction === "direct" && bd ? bd : br || bd;
 const pickDir = pick === bd ? "direct" : "reverse";
 win.appendChild(h("div", { class: "btn-row", style: "margin-top:12px" },
-h("button", { class: "btn btn-amber", type: "button", text: t("create_winner"), onClick: function () {
+h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("create_winner"), onClick: () => {
 switchView("tunnels");
 openNewTunnelModal({ protocol: pick.protocol, direction: pickDir, preset: snap.best.recommended_preset || "balance", tcp_mss_clamp: snap.best.tcp_mss_clamp || 0 });
 }})
@@ -548,7 +595,7 @@ if (!rows.length) {
 el.appendChild(h("p", { class: "muted", text: "Waiting for coordinator measurements…" }));
 return;
 }
-const bodyRows = rows.map(function (r) {
+const bodyRows = rows.map((r) => {
 return h("tr", null,
 h("td", { class: "ltr-val", text: r.protocol }),
 h("td", null, h("span", { class: pillClass(r.status), text: r.status || "PENDING" })),
@@ -562,7 +609,7 @@ h("td", { class: "muted ltr-val", text: r.detail || "" })
 );
 });
 el.appendChild(h("table", null,
-h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up", "Down", "Score", "Note"].map(function (lbl) { return h("th", { text: lbl }); }))),
+h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up", "Down", "Score", "Note"].map((lbl) => { return h("th", { text: lbl }); }))),
 h("tbody", null, bodyRows)
 ));
 }
@@ -571,7 +618,7 @@ if (state.coordPoll) { clearInterval(state.coordPoll); state.coordPoll = null; }
 }
 function startCoordPoll() {
 if (state.coordPoll) return;
-state.coordPoll = setInterval(async function () {
+state.coordPoll = setInterval(async () => {
 try {
 const s = await api("/api/v1/test/status");
 if (s && s.phase) {
@@ -582,13 +629,13 @@ if (s.done) stopCoordPoll();
 }, 1000);
 }
 function connectCoordSSE() {
-api("/api/v1/test/status").then(function (s) {
+api("/api/v1/test/status").then((s) => {
 if (s && s.phase && s.phase !== "idle") renderCoordSnapshot(s);
-}).catch(function () {});
+}).catch(() => {});
 if (state.sse) return;
 try {
 state.sse = new EventSource(apiURL("/api/v1/test/stream"), { withCredentials: true });
-state.sse.onmessage = function (ev) {
+state.sse.onmessage = (ev) => {
 stopCoordPoll();
 try {
 const s = JSON.parse(ev.data);
@@ -596,7 +643,7 @@ renderCoordSnapshot(s);
 if (s.done && state.sse) { state.sse.close(); state.sse = null; }
 } catch (_) {}
 };
-state.sse.onerror = function () {
+state.sse.onerror = () => {
 if (state.sse) { state.sse.close(); state.sse = null; }
 if (!state.coordSnap || !state.coordSnap.done) startCoordPoll();
 };
@@ -617,9 +664,9 @@ const priority = { FAIL: 0, WARN: 1, INFO: 2, PASS: 3 };
 checks.sort(function (a, b) { return priority[a.status] - priority[b.status]; });
 box.appendChild(h("div", { class: "card-head" },
 h("h3", { class: "ltr-val", text: "Overall: " + (rep.overall_status || "UNKNOWN") }),
-h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("copy_masked"), onClick: function () { copyText(JSON.stringify(rep, null, 2)); } })
+h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("copy_masked"), onClick: () => { copyText(JSON.stringify(rep, null, 2)); } })
 ));
-checks.forEach(function (c) {
+checks.forEach((c) => {
 const hint = state.lang === "fa" && c.suggestion_fa ? c.suggestion_fa : c.suggestion;
 box.appendChild(h("div", { style: "display:flex;flex-wrap:wrap;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);align-items:baseline" },
 h("span", { class: pillClass(c.status), text: c.status }),
@@ -635,15 +682,15 @@ return;
 if (state.subtab === "proxy") {
 try {
 const st = await api("/api/v1/proxy/status");
-const kindSel = h("select", { class: "input ltr-val" }, h("option", { value: "socks5", text: "socks5" }), h("option", { value: "http", text: "http" }));
-const bindInp = h("input", { class: "input ltr-val", type: "text", value: st.bind || "127.0.0.1:1080" });
+const kindSel = h("select", { "data-control": true, class: "input ltr-val" }, h("option", { value: "socks5", text: "socks5" }), h("option", { value: "http", text: "http" }));
+const bindInp = h("input", { "data-control": true, class: "input ltr-val", type: "text", value: st.bind || "127.0.0.1:1080" });
 box.appendChild(h("div", { class: "muted ltr-val", style: "margin-bottom:12px", text: "Enabled: " + Boolean(st.enabled) + " · Bind: " + (st.bind || "—") }));
 box.appendChild(h("div", { class: "split-grid" }, h("label", { class: "field" }, h("span", { text: "Kind" }), kindSel), h("label", { class: "field" }, h("span", { text: "Bind" }), bindInp)));
 box.appendChild(h("div", { class: "btn-row" },
-h("button", { class: "btn btn-amber", type: "button", text: t("enable"), onClick: async function () {
+h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("enable"), onClick: async () => {
 try { await api("/api/v1/proxy", { method: "POST", body: { action: "enable", kind: kindSel.value, bind: bindInp.value.trim() } }); toast("Proxy enabled"); renderSettings(); } catch (e) { toast(e.message, "err"); }
 }}),
-h("button", { class: "btn btn-danger", type: "button", text: t("disable"), onClick: async function () {
+h("button", { "data-control": true, class: "btn btn-danger", type: "button", text: t("disable"), onClick: async () => {
 try { await api("/api/v1/proxy", { method: "POST", body: { action: "disable" } }); toast("Proxy disabled"); renderSettings(); } catch (e) { toast(e.message, "err"); }
 }})
 ));
@@ -668,7 +715,7 @@ try {
 const cap = await api("/api/v1/system/capabilities");
 capRow = h("div", { class: "btn-row" },
 h("span", { class: pillClass(cap.enabled ? "ok" : "warn"), text: "CAP_NET_RAW: " + (cap.status || (cap.enabled ? "ENABLED" : "MISSING")) }),
-h("button", { class: "btn btn-amber btn-sm", type: "button", text: "Enable CAP_NET_RAW (1-Click)", onClick: async function () {
+h("button", { "data-control": true, class: "btn btn-amber btn-sm", type: "button", text: "Enable CAP_NET_RAW (1-Click)", onClick: async () => {
 try {
 await api("/api/v1/system/capabilities", { method: "POST", body: {} });
 toast("CAP_NET_RAW enabled");
@@ -688,11 +735,13 @@ function applyLang() {
 const isFa = state.lang === "fa";
 document.documentElement.lang = isFa ? "fa" : "en";
 document.documentElement.dir = isFa ? "rtl" : "ltr";
-document.querySelectorAll("[data-i18n]").forEach(function (node) {
+document.querySelectorAll("[data-i18n]").forEach((node) => {
 const k = node.getAttribute("data-i18n");
 if (k) node.textContent = t(k);
 });
 updateViewTitle();
+paintStatus();
+applyPermissions();
 }
 function updateViewTitle() {
 const map = { dashboard: "nav_dashboard", tunnels: "nav_tunnels", test: "nav_test", settings: "nav_settings" };
@@ -700,61 +749,86 @@ $("view-title").textContent = t(map[state.view] || "nav_dashboard");
 }
 function switchView(view) {
 state.view = view;
-["dashboard", "tunnels", "test", "settings"].forEach(function (v) {
+["dashboard", "tunnels", "test", "settings"].forEach((v) => {
 $("view-" + v).classList.toggle("hidden", v !== view);
 });
-document.querySelectorAll(".nav-item, .mnav-item").forEach(function (btn) {
+document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
 btn.classList.toggle("active", btn.getAttribute("data-view") === view);
 });
 updateViewTitle();
 if (view === "dashboard") renderDashboard();
 if (view === "tunnels") renderTunnels();
 if (view === "test") connectCoordSSE();
-if (view === "settings") renderSettings();
+if (view === "settings") {
+document.querySelectorAll(".subtab").forEach(b => b.classList.toggle("active", b.dataset.subtab === state.subtab));
+renderSettings();
+}
+}
+let refreshID = 0;
+const traffic = [];
+function paintStatus() {
+const on = state.status?.daemon_running;
+const pill = $("daemon-pill");
+pill.textContent = on == null ? "—" : t(on ? "online" : "offline");
+pill.className = on == null ? "pill" : pillClass(on ? "up" : "off");
+$("role-pill").textContent = (state.status?.role || "NODE").toUpperCase();
 }
 async function loadAll() {
-try {
-const [st, tn] = await Promise.all([
-api("/api/v1/status").catch(function () { return null; }),
-api("/api/v1/tunnels").catch(function () { return { tunnels: [] }; })
-]);
-state.status = st;
-state.tunnels = (tn && tn.tunnels) || [];
-const on = Boolean(st && st.daemon_running);
-const pill = $("daemon-pill");
-pill.textContent = on ? t("online") : t("offline");
-pill.className = on ? "pill pill-emerald" : "pill pill-off";
-$("role-pill").textContent = ((st && st.role) || "NODE").toUpperCase();
-if (state.view === "dashboard") renderDashboard();
+const id = ++refreshID;
+const abort = new AbortController();
+const timer = setTimeout(() => abort.abort(), 9000);
+const get = path => api("/api/v1/" + path, {signal: abort.signal}).catch(() => null);
+state.loading = true;
+const [st, tn] = await Promise.all([get("status"), get("tunnels")]);
+clearTimeout(timer);
+if (id !== refreshID) return;
+state.loading = false;
+state.status = typeof st?.daemon_running === "boolean" ? st : null;
+state.ready = Array.isArray(tn?.tunnels);
+state.tunnels = state.ready ? tn.tunnels : [];
+paintStatus();
+if (state.view === "dashboard") renderDashboard(true);
 if (state.view === "tunnels") renderTunnels();
-} catch (_) {}
 }
 function showApp() {
 $("auth-gate").classList.add("hidden");
 $("app-shell").classList.remove("hidden");
+refreshPermissions();
 loadAll();
+switchView(state.view);
 if (state.pollTimer) clearInterval(state.pollTimer);
-state.pollTimer = setInterval(function () {
-if (state.view === "dashboard" || state.view === "tunnels") loadAll();
+state.pollTimer = setInterval(() => {
+if (!state.loading && ["dashboard","tunnels"].includes(state.view)) loadAll();
 }, 4000);
 }
 function showLogin() {
+++refreshID;
+state.ready = state.loading = false;
+state.status = null;
+state.tunnels = [];
+traffic.length = 0;
+closeModal();
+stopCoordPoll();
+state.sse?.close();
+state.sse = state.coordSnap = null;
+state.view = "dashboard";
+resetPermissions();
 $("app-shell").classList.add("hidden");
 $("auth-gate").classList.remove("hidden");
 if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
 }
 function bindEvents() {
-document.querySelectorAll(".nav-item, .mnav-item").forEach(function (btn) {
-btn.addEventListener("click", function () { switchView(btn.getAttribute("data-view")); });
+document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
+btn.addEventListener("click", () => { switchView(btn.getAttribute("data-view")); });
 });
-document.querySelectorAll(".subtab").forEach(function (btn) {
-btn.addEventListener("click", function () {
+document.querySelectorAll(".subtab").forEach((btn) => {
+btn.addEventListener("click", () => {
 state.subtab = btn.getAttribute("data-subtab");
-document.querySelectorAll(".subtab").forEach(function (b) { b.classList.toggle("active", b === btn); });
+document.querySelectorAll(".subtab").forEach((b) => { b.classList.toggle("active", b === btn); });
 renderSettings();
 });
 });
-$("lang-toggle").addEventListener("click", function () {
+$("lang-toggle").addEventListener("click", () => {
 state.lang = state.lang === "fa" ? "en" : "fa";
 localStorage.setItem("rd_lang", state.lang);
 applyLang();
@@ -762,11 +836,11 @@ if (state.view === "dashboard") renderDashboard();
 if (state.view === "tunnels") renderTunnels();
 if (state.view === "settings") renderSettings();
 });
-$("logout-btn").addEventListener("click", async function () {
-await api("/api/v1/auth/logout", { method: "POST" }).catch(function () {});
+$("logout-btn").addEventListener("click", async () => {
+await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
 showLogin();
 });
-$("login-form").addEventListener("submit", async function (ev) {
+$("login-form").addEventListener("submit", async (ev) => {
 ev.preventDefault();
 $("login-error").classList.add("hidden");
 try {
@@ -785,16 +859,16 @@ $("login-error").classList.remove("hidden");
 }
 });
 $("modal-close").addEventListener("click", closeModal);
-$("modal-backdrop").addEventListener("click", function (ev) {
+$("modal-backdrop").addEventListener("click", (ev) => {
 if (ev.target === $("modal-backdrop")) closeModal();
 });
-$("qa-new-tunnel").addEventListener("click", function () { switchView("tunnels"); openNewTunnelModal(); });
-$("qa-run-test").addEventListener("click", function () { switchView("test"); });
-$("qa-run-doctor").addEventListener("click", function () { state.subtab = "doctor"; switchView("settings"); });
-$("btn-new-tunnel").addEventListener("click", function () { openNewTunnelModal(); });
+$("qa-new-tunnel").addEventListener("click", () => { switchView("tunnels"); openNewTunnelModal(); });
+$("qa-run-test").addEventListener("click", () => { switchView("test"); });
+$("qa-run-doctor").addEventListener("click", () => { state.subtab = "doctor"; switchView("settings"); });
+$("btn-new-tunnel").addEventListener("click", () => { openNewTunnelModal(); });
 $("btn-import-link").addEventListener("click", openImportModal);
 $("btn-refresh-tunnels").addEventListener("click", loadAll);
-$("btn-coord-start").addEventListener("click", async function () {
+$("btn-coord-start").addEventListener("click", async () => {
 try {
 const snap = await api("/api/v1/test/start", {
 method: "POST",
@@ -808,10 +882,10 @@ renderCoordSnapshot(snap);
 connectCoordSSE();
 } catch (e) { toast(e.message, "err"); }
 });
-$("btn-coord-stop").addEventListener("click", async function () {
+$("btn-coord-stop").addEventListener("click", async () => {
 try { await api("/api/v1/test/stop", { method: "POST", body: {} }); toast("Stopped"); } catch (e) { toast(e.message, "err"); }
 });
-$("btn-coord-join").addEventListener("click", async function () {
+$("btn-coord-join").addEventListener("click", async () => {
 try {
 await api("/api/v1/test/join", { method: "POST", body: { code: $("coord-join-code").value.trim() } });
 connectCoordSSE();
@@ -824,10 +898,10 @@ applyLang();
 bindEvents();
 try {
 const auth = await api("/api/v1/auth/status");
-if (auth && auth.auth_required && !auth.authenticated) showLogin();
+if (!auth || (auth.auth_required && !auth.authenticated)) showLogin();
 else showApp();
 } catch (_) {
-showApp();
+showLogin();
 }
 }
 document.addEventListener("DOMContentLoaded", boot);

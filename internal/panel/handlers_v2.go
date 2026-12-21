@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"raah-daro/internal/api"
 	"raah-daro/internal/doctor"
@@ -70,13 +74,47 @@ func (s *Server) handleTunnelsCollection(w http.ResponseWriter, r *http.Request)
 			writeJSONError(w, http.StatusMethodNotAllowed, "panel controls are disabled (read-only)")
 			return
 		}
-		var p tunnels.Profile
+		var p struct {
+			tunnels.Profile
+			Quota      *float64 `json:"quota_gb"`
+			Clamp      *int     `json:"tcp_mss_clamp"`
+			PeerID     *string  `json:"peer_id"`
+			UDP        *bool    `json:"carry_udp"`
+			Device     *string  `json:"tun_name"`
+			LocalCIDR  *string  `json:"tun_cidr"`
+			RemoteCIDR *string  `json:"peer_cidr"`
+			Wire       *string  `json:"wire_profile"`
+		}
 		if err := decodeControlJSON(w, r, &p); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid tunnel JSON: "+err.Error())
 			return
 		}
+		if p.Quota != nil {
+			p.QuotaGB = *p.Quota
+		}
+		if p.Clamp != nil {
+			p.MSS = *p.Clamp
+		}
+		if p.PeerID != nil {
+			p.Peer = *p.PeerID
+		}
+		if p.UDP != nil {
+			p.CarryUDP = *p.UDP
+		}
+		if p.Device != nil {
+			p.TunName = *p.Device
+		}
+		if p.LocalCIDR != nil {
+			p.TunCIDR = *p.LocalCIDR
+		}
+		if p.RemoteCIDR != nil {
+			p.PeerCIDR = *p.RemoteCIDR
+		}
+		if p.Wire != nil {
+			p.WireProfile = *p.Wire
+		}
 		dryRun := strings.EqualFold(r.URL.Query().Get("dry_run"), "true") || r.URL.Query().Get("dry_run") == "1"
-		res, code, err := s.upsertTunnelV2(r.Context(), "", p, dryRun)
+		res, code, err := s.upsertTunnelV2(r.Context(), "", p.Profile, nil, dryRun)
 		if err != nil {
 			writeJSONError(w, code, err.Error())
 			return
@@ -90,6 +128,7 @@ func (s *Server) handleTunnelsCollection(w http.ResponseWriter, r *http.Request)
 
 // handleTunnelsSubroute serves:
 //   - GET /api/v1/tunnels/{name}
+//   - PATCH /api/v1/tunnels/{name} (revision and changed fields, ?dry_run=true)
 //   - PUT /api/v1/tunnels/{name} (?dry_run=true)
 //   - DELETE /api/v1/tunnels/{name} (?dry_run=true)
 //   - GET /api/v1/tunnels/{name}/link
@@ -137,20 +176,32 @@ func (s *Server) handleTunnelsSubroute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, p)
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPatch:
 		if !s.controlsEnabled() {
 			writeJSONError(w, http.StatusMethodNotAllowed, "panel controls are disabled (read-only)")
 			return
 		}
 		var next tunnels.Profile
-		if err := decodeControlJSON(w, r, &next); err != nil {
-			writeJSONError(w, http.StatusBadRequest, "invalid tunnel JSON: "+err.Error())
-			return
+		var patch map[string]json.RawMessage
+		if r.Method == http.MethodPatch {
+			if err := checkSameOrigin(r); err != nil {
+				writeJSONError(w, http.StatusForbidden, err.Error())
+				return
+			}
+			if err := decodeControlJSON(w, r, &patch); err != nil || len(patch) < 2 {
+				writeJSONError(w, http.StatusBadRequest, "expected revision and at least one profile change")
+				return
+			}
+		} else {
+			if err := decodeControlJSON(w, r, &next); err != nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid tunnel JSON: "+err.Error())
+				return
+			}
+			if next.Name == "" {
+				next.Name = name
+			}
 		}
-		if next.Name == "" {
-			next.Name = name
-		}
-		res, code, err := s.upsertTunnelV2(r.Context(), name, next, dryRun)
+		res, code, err := s.upsertTunnelV2(r.Context(), name, next, patch, dryRun)
 		if err != nil {
 			writeJSONError(w, code, err.Error())
 			return
@@ -168,7 +219,7 @@ func (s *Server) handleTunnelsSubroute(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, code, res)
 	default:
-		w.Header().Set("Allow", "GET, PUT, DELETE")
+		w.Header().Set("Allow", "GET, PUT, PATCH, DELETE")
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
@@ -299,86 +350,123 @@ func (s *Server) getTunnelByName(ctx context.Context, name string) (tunnels.Prof
 	return tunnels.Profile{}, errors.New("tunnel not found")
 }
 
-func (s *Server) upsertTunnelV2(ctx context.Context, original string, next tunnels.Profile, dryRun bool) (any, int, error) {
-	if next.Peer == "" {
-		next.Peer = setuplink.PendingPeerSentinel
-	}
-	if next.Enabled == nil {
-		on := true
-		next.Enabled = &on
-	}
-	tPath := ""
-	if s.cfg.DataDir != "" {
-		tPath = filepath.Join(s.cfg.DataDir, "tunnels.yaml")
-	}
-	if dryRun {
-		var oldPtr *tunnels.Profile
-		if original != "" {
-			oldP, err := s.getTunnelByName(ctx, original)
-			if err != nil {
-				return nil, http.StatusNotFound, err
-			}
-			oldPtr = &oldP
-		}
-		if _, err := tunnels.Parse([]byte("version: 1\ntunnels:\n  - name: " + jsonString(next.Name) +
-			"\n    peer_id: " + jsonString(next.Peer) +
-			"\n    direction: " + jsonString(next.Direction) +
-			"\n    endpoint: " + jsonString(next.Endpoint) + "\n")); err != nil {
-			return nil, http.StatusBadRequest, err
-		}
-		return map[string]any{
-			"dry_run": true,
-			"diff":    tunnels.DiffProfile(oldPtr, &next),
-			"profile": next,
-		}, http.StatusOK, nil
-	}
+type profileManager interface {
+	Manage(context.Context, managed.Request) (managed.Response, error)
+}
 
-	if tPath != "" {
-		f, rev, _, err := tunnels.ReadProfiles(tPath)
+func applyProfilePatch(next *tunnels.Profile, patch map[string]json.RawMessage) (string, error) {
+	var revision string
+	allowed := map[string]any{
+		"revision": &revision, "endpoint": &next.Endpoint, "preset": &next.Preset,
+		"quota_gb": &next.QuotaGB, "tcp_mss_clamp": &next.MSS, "enabled": &next.Enabled,
+	}
+	for field, raw := range patch {
+		target, ok := allowed[field]
+		if !ok || string(raw) == "null" || json.Unmarshal(raw, target) != nil {
+			return "", fmt.Errorf("invalid tunnel patch field %q", field)
+		}
+	}
+	if revision == "" {
+		return "", errors.New("revision required")
+	}
+	return revision, nil
+}
+
+func (s *Server) upsertTunnelV2(ctx context.Context, original string, next tunnels.Profile, patch map[string]json.RawMessage, dryRun bool) (any, int, error) {
+	var profiles []tunnels.Profile
+	var rev, path string
+	b, _ := s.cfg.Backend.(profileManager)
+	if s.cfg.DataDir != "" {
+		s.profileMu.Lock()
+		defer s.profileMu.Unlock()
+		path = filepath.Join(s.cfg.DataDir, "tunnels.yaml")
+		f, r, _, err := tunnels.ReadProfiles(path)
 		if err != nil {
 			return nil, http.StatusInternalServerError, err
 		}
-		var oldPtr *tunnels.Profile
-		if original != "" {
-			found := false
-			for i := range f.Tunnels {
-				if strings.EqualFold(f.Tunnels[i].Name, original) {
-					cp := f.Tunnels[i]
-					oldPtr = &cp
-					original = f.Tunnels[i].Name
-					found = true
-					break
-				}
-			}
-			if !found {
-				return nil, http.StatusNotFound, errors.New("tunnel not found")
-			}
+		profiles, rev = f.Tunnels, r
+	} else if b != nil {
+		v, err := b.Manage(ctx, managed.Request{Action: "list"})
+		if err != nil {
+			return nil, http.StatusServiceUnavailable, err
 		}
-		if err := tunnels.EditProfile(tPath, rev, original, next, func(tunnels.Profile) error { return nil }); err != nil {
-			return nil, http.StatusBadRequest, err
-		}
-		return map[string]any{
-			"saved":   true,
-			"diff":    tunnels.DiffProfile(oldPtr, &next),
-			"profile": next,
-		}, http.StatusOK, nil
-	}
-
-	b, ok := s.cfg.Backend.(interface {
-		Manage(context.Context, managed.Request) (managed.Response, error)
-	})
-	if !ok {
+		profiles, rev = v.Profiles, v.Revision
+	} else {
 		return nil, http.StatusServiceUnavailable, errors.New("management unavailable")
 	}
-	v, err := b.Manage(ctx, managed.Request{Action: "list"})
-	if err != nil {
-		return nil, http.StatusServiceUnavailable, err
+
+	var old *tunnels.Profile
+	idx := -1
+	if original != "" {
+		idx = slices.IndexFunc(profiles, func(p tunnels.Profile) bool { return strings.EqualFold(p.Name, original) })
+		if idx < 0 {
+			return nil, http.StatusNotFound, errors.New("tunnel not found")
+		}
+		old = &profiles[idx]
+		original = old.Name
 	}
-	out, err := b.Manage(ctx, managed.Request{Action: "save", Revision: v.Revision, Original: original, Profile: next})
+	if patch != nil {
+		next = *old
+		if old.Enabled != nil {
+			on := *old.Enabled
+			next.Enabled = &on
+		}
+		expected, err := applyProfilePatch(&next, patch)
+		if err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+		if expected != rev {
+			return nil, http.StatusConflict, errors.New("configuration changed, refresh before saving")
+		}
+	} else {
+		if next.Peer == "" {
+			next.Peer = setuplink.PendingPeerSentinel
+		}
+		if next.Enabled == nil {
+			on := true
+			next.Enabled = &on
+		}
+	}
+	if dryRun {
+		// Parse the complete candidate without writing backups or probing ports.
+		candidate := slices.Clone(profiles)
+		if idx < 0 {
+			candidate = append(candidate, next)
+		} else {
+			candidate[idx] = next
+		}
+		data, err := yaml.Marshal(tunnels.File{Version: 1, Tunnels: candidate})
+		if err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+		if len(data) > 1<<20 {
+			return nil, http.StatusBadRequest, errors.New("configuration too large")
+		}
+		if strings.ContainsAny(next.Name, "\x00\x1b") {
+			return nil, http.StatusBadRequest, errors.New("invalid name")
+		}
+		if _, err = tunnels.Parse(data); err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+		return map[string]any{"dry_run": true, "diff": tunnels.DiffProfile(old, &next), "profile": next}, http.StatusOK, nil
+	}
+	var err error
+	if path != "" {
+		err = tunnels.EditProfile(path, rev, original, next, func(tunnels.Profile) error { return nil })
+	} else {
+		var out managed.Response
+		out, err = b.Manage(ctx, managed.Request{Action: "save", Revision: rev, Original: original, Profile: next})
+		if err == nil {
+			return out, http.StatusOK, nil
+		}
+	}
 	if err != nil {
+		if strings.Contains(err.Error(), "configuration changed") {
+			return nil, http.StatusConflict, err
+		}
 		return nil, http.StatusBadRequest, err
 	}
-	return out, http.StatusOK, nil
+	return map[string]any{"saved": true, "diff": tunnels.DiffProfile(old, &next), "profile": next}, http.StatusOK, nil
 }
 
 func (s *Server) deleteTunnelV2(ctx context.Context, name string, dryRun bool) (any, int, error) {
@@ -394,6 +482,8 @@ func (s *Server) deleteTunnelV2(ctx context.Context, name string, dryRun bool) (
 	}
 	if s.cfg.DataDir != "" {
 		tPath := filepath.Join(s.cfg.DataDir, "tunnels.yaml")
+		s.profileMu.Lock()
+		defer s.profileMu.Unlock()
 		if err := tunnels.DeleteProfile(tPath, name); err != nil {
 			return nil, http.StatusNotFound, err
 		}
@@ -530,11 +620,6 @@ func (s *Server) handleSettingsV2(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD, PUT")
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
-}
-
-func jsonString(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
 }
 
 // handleSystemCapabilities serves GET/POST /api/v1/system/capabilities for 1-click CAP_NET_RAW enablement.

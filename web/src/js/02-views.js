@@ -7,12 +7,39 @@ function placeholder(el) {
   return true;
 }
 
+function drawRoute(list,active) {
+  const box = $("route");
+  const current = list.find(x => x.name === state.focus) || active[0] || list[0];
+  if (!current || !state.status?.daemon_running) return clear(box);
+  const old = box.firstChild;
+  const picker = old && old.matches(":focus") ? old : select(list.map(x=>x.name),current.name);
+  picker.setAttribute("aria-label",t("nav_tunnels"));
+  picker.onchange = () => {
+    state.focus=picker.value;
+    drawRoute(list,active);
+    box.querySelector("select").focus();
+  };
+  const station = (name,label) => h("div",{class:"station"},
+    h("div",{class:"muted",text:label}),
+    h("bdi",{class:"ltr-val",title:name,text:name||"—"}));
+  const path = h("div",{class:"path"},
+    h("span",{class:pillClass(current.state),text:current.state||"—"}),
+    h("small",{class:"ltr-val",text:[current.protocol,current.direction,current.rtt>0?current.rtt.toFixed(1)+" ms":""].join(" · ").replace(/ · $/,"")}));
+  if (picker!==old) box.replaceChildren(picker);
+  box.lastElementChild!==picker && box.lastElementChild.remove();
+  box.append(h("div",{class:"route-line"},
+    station(state.status.node_id||state.status.role,fa("این نود","Local")),
+    path,station(current.peer_id||current.peer_ip,fa("همتا","Peer"))));
+}
+
+
 function renderDashboard(sample) {
   const grid = $("kpi-grid"), wrap = $("dash-tunnels-wrap");
   clear(grid);
   clear(wrap);
   const list = state.tunnels;
   const up = list.filter(x => /^(up|connected)$/i.test(x.state));
+  drawRoute(list,up);
   const total = k => list.reduce((n,x) => n + (+x[k] || 0),0);
   const count = list.filter(x => x.rtt > 0).length;
   const rx = total("down"), tx = total("up");
@@ -90,87 +117,114 @@ function renderTunnels() {
         h("div", { class: "quota-bar" }, h("div", { class: fillCls, style: "width:" + quotaPct.toFixed(1) + "%" }))
       ) : null,
       h("div", { class: "tc-actions" },
-        h("button", { "data-control": true, class: "btn btn-amber btn-sm", type: "button", text: t("share_qr"), onClick: () => { openShareModal(tn.name); } }),
-        h("button", { "data-control": true, class: "btn btn-ghost btn-sm", type: "button", text: t("edit"), onClick: () => { openEditModal(tn); } }),
-        h("button", { "data-control": true, class: "btn btn-ghost btn-sm", type: "button", text: tn.enabled ? t("disable") : t("enable"), onClick: () => { toggleTunnel(tn); } }),
-        h("button", { "data-control": true, class: "btn btn-danger btn-sm", type: "button", text: t("del"), onClick: () => { confirmDelete(tn.name); } })
+        action(t("share_qr"),()=>openShareModal(tn.name),"amber btn-sm"),
+        action(t("edit"),()=>openEditModal(tn),"ghost btn-sm"),
+        action(t(tn.enabled?"disable":"enable"),()=>toggleTunnel(tn),"ghost btn-sm"),
+        action(t("del"),()=>confirmDelete(tn.name),"danger btn-sm")
       )
     );
     grid.appendChild(card);
   });
 }
 
-function openNewTunnelModal(prefill) {
-  const pf = prefill || {};
-  const nameInp = h("input", { class: "input ltr-val", type: "text", value: pf.name || "iran-main" });
-  const dirSel = h("select", { class: "input ltr-val" },
-    h("option", { value: "reverse", text: "reverse (Kharej → Iran)" }),
-    h("option", { value: "direct", text: "direct (Iran → Kharej)" })
-  );
-  if (pf.direction) dirSel.value = pf.direction;
-  const protoSel = h("select", { class: "input ltr-val" }, TRANSPORTS.map((tr) => {
-    const lbl = tr === "asymmetric-quic" ? "asymmetric-quic (Fake-TCP / Asymmetric Spoof)" : tr;
-    return h("option", { value: tr, text: lbl });
-  }));
-  if (pf.protocol && TRANSPORTS.indexOf(pf.protocol) >= 0) protoSel.value = pf.protocol;
-  const wpSel = h("select", { class: "input ltr-val" }, h("option", { value: "fake-tcp", text: "fake-tcp" }), h("option", { value: "udp", text: "udp" }));
-  const wpWrap = h("label", { class: "field" + (protoSel.value === "asymmetric-quic" ? "" : " hidden") }, h("span", { text: "Wire Profile" }), wpSel);
-  const hostInp = h("input", { class: "input ltr-val", type: "text", value: "0.0.0.0", placeholder: "0.0.0.0 or 198.51.100.20" });
-  const portInp = h("input", { class: "input ltr-val", type: "number", value: String(defaultPort(protoSel.value)) });
-  protoSel.addEventListener("change", () => {
-    portInp.value = String(defaultPort(protoSel.value));
-    wpWrap.classList.toggle("hidden", protoSel.value !== "asymmetric-quic");
-  });
-  const presetSel = h("select", { class: "input ltr-val" }, ["balance", "turbo", "aggressive", "throughput"].map((pr) => {
-    return h("option", { value: pr, text: pr });
-  }));
-  if (pf.preset) presetSel.value = pf.preset;
-  const quotaInp = h("input", { class: "input ltr-val", type: "number", step: "0.1", value: "0" });
-  const mssInp = h("input", { class: "input ltr-val", type: "number", value: String(pf.tcp_mss_clamp || 0) });
-
-  const body = [
-    h("label", { class: "field" }, h("span", { text: "Name" }), nameInp),
-    h("label", { class: "field" }, h("span", { text: "Direction" }), dirSel),
-    h("label", { class: "field" }, h("span", { text: "Transport" }), protoSel),
-    wpWrap,
-    h("div", { class: "split-grid" },
-      h("label", { class: "field" }, h("span", { text: "Host" }), hostInp),
-      h("label", { class: "field" }, h("span", { text: "Port" }), portInp)
-    ),
-    h("div", { class: "split-grid" },
-      h("label", { class: "field" }, h("span", { text: "Preset" }), presetSel),
-      h("label", { class: "field" }, h("span", { text: "Quota GB (0=∞)" }), quotaInp)
-    ),
-    h("label", { class: "field" }, h("span", { text: "TCP MSS Clamp (0=auto)" }), mssInp)
-  ];
-  const saveBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("save"), onClick: async () => {
-    const payload = {
-      name: nameInp.value.trim(),
-      direction: dirSel.value,
-      endpoint: buildEndpoint(protoSel.value, hostInp.value.trim() || "0.0.0.0", Number(portInp.value) || 19443),
-      preset: presetSel.value,
-      quota_gb: Number(quotaInp.value) || 0,
-      tcp_mss_clamp: Number(mssInp.value) || 0,
-      carry_udp: true,
-      enabled: true
-    };
-    if (protoSel.value === "asymmetric-quic") payload.wire_profile = wpSel.value;
-    if (protoSel.value === "l3") {
-      payload.mode = "l3";
-      payload.tun_name = "rdtun0";
-      payload.tun_cidr = "10.200.0.1/30";
-      payload.peer_cidr = "10.200.0.2/30";
-      payload.mtu = 1380;
-    }
-    try {
-      await api("/api/v1/tunnels", { method: "POST", body: payload });
-      closeModal();
-      toast("Saved " + payload.name);
-      await loadAll();
-    } catch (e) { toast(e.message, "err"); }
-  }});
-  openModal(t("new_tunnel"), body, [h("button", { class: "btn btn-ghost", type: "button", text: t("cancel"), onClick: closeModal }), saveBtn]);
+const tunnelsURL = "/api/v1/tunnels";
+const pathFor = name => tunnelsURL + "/" + encodeURIComponent(name);
+const fa = (a,b) => state.lang === "fa" ? a : b;
+const field = (text, el) => h("label",{class:"field"},h("span",{text}),el);
+const pair = (...items) => h("div",{class:"split-grid"},items);
+const input = (value,type="text",attrs={}) => h("input",{class:"input ltr-val",type,value,required:true,...attrs});
+function select(items, value) {
+  const el = h("select",{class:"input ltr-val"},items.map(v => h("option",{text:v})));
+  if (items.includes(value)) el.value=value;
+  return el;
 }
+function action(text,onClick,color="amber",control=true) {
+  return h("button",{class:"btn btn-"+color,type:"button",text,onClick,"data-control":control});
+}
+const cancel = () => action(t("cancel"),closeModal,"ghost",false);
+
+function openNewTunnelModal(pf={}) {
+  const name = input(pf.name || (state.tunnels.length ? "" : "iran-main"));
+  const dir = select(["reverse","direct"],pf.direction);
+  const proto = select(TRANSPORTS,pf.protocol);
+  const wire = select(["fake-tcp","udp"]);
+  const wp = field("Wire Profile",wire);
+  const host = input("0.0.0.0");
+  const port = input(0,"number",{min:1,max:65535});
+  proto.onchange = () => {
+    port.value=defaultPort(proto.value);
+    wp.hidden=proto.value!=="asymmetric-quic";
+  };
+  proto.onchange();
+  const preset = select(["balance","turbo","aggressive","throughput"],pf.preset);
+  editor(null,pf,preset,[
+    pair(field(fa("نام تونل","Name"),name),field(fa("جهت","Direction"),dir)),
+    field(fa("پروتکل","Transport"),proto),wp,
+    pair(field(fa("میزبان","Host"),host),field(fa("پورت","Port"),port))
+  ], () => {
+    const data = {name:name.value.trim(),direction:dir.value,
+      endpoint:buildEndpoint(proto.value,host.value.trim(),+port.value),carry_udp:true,enabled:true};
+    if (!wp.hidden) data.wire_profile=wire.value;
+    if (proto.value==="l3") Object.assign(data,{mode:"l3",tun_name:"rdtun0",tun_cidr:"10.200.0.1/30",peer_cidr:"10.200.0.2/30",mtu:1380});
+    return data;
+  });
+}
+
+function openEditModal(tn) {
+  const endpoint = input(tn.endpoint);
+  editor(tn,tn,input(tn.preset || "balance"),[field(fa("نشانی","Endpoint"),endpoint)],()=>({endpoint:endpoint.value.trim()}));
+}
+
+function editor(tn,initial,preset,fields,read) {
+  const revision = state.revision;
+  const quota = input(initial.quota_gb || 0,"number",{min:0,step:"any"});
+  const mss = input(initial.tcp_mss_clamp || 0,"number",{min:0});
+  const title = tn ? t("edit")+" · "+tn.name : t("new_tunnel");
+  const body = [...fields,field(fa("پیش‌تنظیم","Preset"),preset),
+    pair(field(fa("سهمیه","Quota")+" GB (0=∞)",quota),field("TCP MSS (0=auto)",mss))];
+  const form = () => openModal(title+" · 1/2",body,[cancel(),review]);
+  const review = action(t("review_changes"),async () => {
+    for (const el of $("modal-body").querySelectorAll("input")) if (!el.reportValidity()) return;
+    const data = {...read(),preset:preset.value.trim(),quota_gb:+quota.value,tcp_mss_clamp:+mss.value};
+    if (tn) {
+      for (const k in data) if (data[k]===tn[k] || (k==="preset" && !tn.preset && data[k]==="balance") ||
+        (k==="tcp_mss_clamp" && !tn[k] && !data[k])) delete data[k];
+      if (!Object.keys(data).length) return toast(fa("تغییری ثبت نشده","No changes"));
+      data.revision=revision;
+    }
+    const url = tn ? pathFor(tn.name) : tunnelsURL;
+    const opts = {method:tn?"PATCH":"POST",body:data};
+    review.disabled=true;
+    try {
+      const dry = await api(url+"?dry_run=true",opts);
+      if (!review.isConnected || $("modal-backdrop").classList.contains("hidden") || !dry?.dry_run) return;
+      const labels = {name:"نام",direction:"جهت",endpoint:"نشانی",carry_udp:"انتقال UDP",enabled:"فعال",preset:"پیش‌تنظیم",quota_gb:"سهمیه (GB)",tcp_mss_clamp:"TCP MSS"};
+      const changes = Object.entries(data).filter(([k])=>k!=="revision").map(([k,v]) =>
+        h("div",{class:"diff-row"},h("strong",{text:fa(labels[k]||k,k)}),
+          tn && h("bdi",{class:"muted",text:String(tn[k]??"—")+" →"}),
+          h("bdi",{class:"ltr-val",text:String(v)})));
+      const save = action(t("apply"),async () => {
+        save.disabled=true;
+        try {
+          await api(url,opts);
+          if (save.isConnected) closeModal();
+          await loadAll();
+        } catch(e) { toast(e.message,"err"); applyControlPermission(save); }
+      });
+      openModal(t("review_changes")+" · 2/2",changes,[action(fa("بازگشت","Back"),form,"ghost",false),save]);
+    } catch(e) { toast(e.message,"err"); }
+    finally { applyControlPermission(review); }
+  });
+  form();
+}
+
+async function toggleTunnel(tn) {
+  try {
+    await api(pathFor(tn.name),{method:"PATCH",body:{revision:state.revision,enabled:!tn.enabled}});
+    await loadAll();
+  } catch(e) { toast(e.message,"err"); }
+}
+
 
 function openImportModal() {
   const ta = h("textarea", { class: "input ltr-val", rows: "4", placeholder: "rd://..." });
@@ -190,12 +244,12 @@ function openImportModal() {
     } catch (e) { toast(e.message, "err"); }
   }});
   openModal(t("import_rd"), [h("label", { class: "field" }, h("span", { text: "rd:// Setup Link" }), ta), resBox],
-    [h("button", { class: "btn btn-ghost", type: "button", text: t("cancel"), onClick: closeModal }), applyBtn]);
+    [cancel(), applyBtn]);
 }
 
 async function openShareModal(name) {
   try {
-    const data = await api("/api/v1/tunnels/" + encodeURIComponent(name) + "/link");
+    const data = await api(pathFor(name) + "/link");
     const cmd = "sudo rd addtunnel '" + data.link + "'";
     const nodes = [
       data.qr_data_uri ? h("img", { class: "qr-img", src: data.qr_data_uri, alt: "QR code" }) : null,
@@ -209,63 +263,12 @@ async function openShareModal(name) {
   } catch (e) { toast(e.message, "err"); }
 }
 
-function openEditModal(tn) {
-  const epInp = h("input", { class: "input ltr-val", type: "text", value: tn.endpoint });
-  const presetInp = h("input", { class: "input ltr-val", type: "text", value: tn.preset || "balance" });
-  const quotaInp = h("input", { class: "input ltr-val", type: "number", step: "0.1", value: String(tn.quota_gb || 0) });
-  const mssInp = h("input", { class: "input ltr-val", type: "number", value: String(tn.tcp_mss_clamp || 0) });
-  const buildPayload = () => {
-    return {
-      name: tn.name, peer_id: tn.peer_id, enabled: tn.enabled, direction: tn.direction,
-      endpoint: epInp.value.trim(), preset: presetInp.value.trim(),
-      quota_gb: Number(quotaInp.value) || 0, tcp_mss_clamp: Number(mssInp.value) || 0, carry_udp: true
-    };
-  };
-  const reviewBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("review_changes"), onClick: async () => {
-    const payload = buildPayload();
-    try {
-      const dry = await api("/api/v1/tunnels/" + encodeURIComponent(tn.name) + "?dry_run=true", { method: "PUT", body: payload });
-      const diffs = dry.diff || [];
-      const diffNodes = diffs.length === 0 ? [h("p", { class: "muted", text: "No changes." })] : diffs.map((d) => {
-        return h("div", { class: "diff-row ltr-val" }, h("strong", { text: d.field }), h("span", { class: "muted", text: d.old || "—" }), h("span", { style: "color:var(--amber)", text: d.new || "—" }));
-      });
-      const confirmBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("apply"), onClick: async () => {
-        try {
-          await api("/api/v1/tunnels/" + encodeURIComponent(tn.name), { method: "PUT", body: payload });
-          closeModal();
-          toast("Updated " + tn.name);
-          await loadAll();
-        } catch (e) { toast(e.message, "err"); }
-      }});
-      openModal(t("review_changes") + " — " + tn.name, diffNodes, [h("button", { class: "btn btn-ghost", type: "button", text: t("cancel"), onClick: closeModal }), confirmBtn]);
-    } catch (e) { toast(e.message, "err"); }
-  }});
-  openModal(t("edit") + " — " + tn.name, [
-    h("label", { class: "field" }, h("span", { text: "Endpoint" }), epInp),
-    h("label", { class: "field" }, h("span", { text: "Preset" }), presetInp),
-    h("div", { class: "split-grid" },
-      h("label", { class: "field" }, h("span", { text: "Quota GB" }), quotaInp),
-      h("label", { class: "field" }, h("span", { text: "TCP MSS" }), mssInp)
-    )
-  ], [h("button", { class: "btn btn-ghost", type: "button", text: t("cancel"), onClick: closeModal }), reviewBtn]);
-}
-
-async function toggleTunnel(tn) {
-  try {
-    await api("/api/v1/tunnels/" + encodeURIComponent(tn.name), {
-      method: "PUT",
-      body: { name: tn.name, peer_id: tn.peer_id, enabled: !tn.enabled, direction: tn.direction, endpoint: tn.endpoint, preset: tn.preset || "balance", quota_gb: tn.quota_gb || 0, tcp_mss_clamp: tn.tcp_mss_clamp || 0, carry_udp: true }
-    });
-    await loadAll();
-  } catch (e) { toast(e.message, "err"); }
-}
-
 function confirmDelete(name) {
   openModal(t("del") + " — " + name, [h("p", { class: "muted", text: "Atomically remove tunnel from tunnels.yaml (.bak saved)?" })], [
-    h("button", { class: "btn btn-ghost", type: "button", text: t("cancel"), onClick: closeModal }),
+    cancel(),
     h("button", { "data-control": true, class: "btn btn-danger", type: "button", text: t("del"), onClick: async () => {
       try {
-        await api("/api/v1/tunnels/" + encodeURIComponent(name), { method: "DELETE" });
+        await api(pathFor(name), { method: "DELETE" });
         closeModal();
         toast("Deleted " + name);
         await loadAll();

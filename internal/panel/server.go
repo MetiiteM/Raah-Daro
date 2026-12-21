@@ -212,6 +212,8 @@ type Server struct {
 
 	activeCert atomic.Pointer[tls.Certificate]
 
+	profileMu sync.Mutex // Serialize local profile edits.
+
 	pendingMu   sync.Mutex
 	pendingTOTP map[string]pendingTOTPSecret
 
@@ -1000,8 +1002,8 @@ func (s *Server) wrapRootHandler() http.Handler {
 				return
 			}
 		} else {
-			if reqToServe.Method != http.MethodGet && reqToServe.Method != http.MethodHead && reqToServe.Method != http.MethodPost && reqToServe.Method != http.MethodPut && reqToServe.Method != http.MethodDelete {
-				h.Set("Allow", "GET, HEAD, POST, PUT, DELETE")
+			if reqToServe.Method != http.MethodGet && reqToServe.Method != http.MethodHead && reqToServe.Method != http.MethodPost && reqToServe.Method != http.MethodPut && reqToServe.Method != http.MethodPatch && reqToServe.Method != http.MethodDelete {
+				h.Set("Allow", "GET, HEAD, POST, PUT, PATCH, DELETE")
 				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
 			}

@@ -56,6 +56,7 @@ async function loadAll() {
   if (id !== refreshID) return;
   state.loading = false;
   state.status = typeof st?.daemon_running === "boolean" ? st : null;
+  state.revision = tn?.revision;
   state.ready = Array.isArray(tn?.tunnels);
   state.tunnels = state.ready ? tn.tunnels : [];
   paintStatus();

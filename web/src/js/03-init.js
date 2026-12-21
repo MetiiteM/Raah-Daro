@@ -12,19 +12,20 @@ function applyLang() {
 }
 
 function updateViewTitle() {
-  const map = { dashboard: "nav_dashboard", tunnels: "nav_tunnels", test: "nav_test", settings: "nav_settings" };
-  $("view-title").textContent = t(map[state.view] || "nav_dashboard");
+  $("view-title").textContent = t("nav_"+state.view);
 }
 
 function switchView(view) {
+  stopMonitor();
   state.view = view;
-  ["dashboard", "tunnels", "test", "settings"].forEach((v) => {
+  ["dashboard", "tunnels", "test", "monitor", "settings"].forEach((v) => {
     $("view-" + v).classList.toggle("hidden", v !== view);
   });
   document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-view") === view);
   });
   updateViewTitle();
+  if (view === "monitor") monitor();
   if (view === "dashboard") renderDashboard();
   if (view === "tunnels") renderTunnels();
   if (view === "test") connectCoordSSE();
@@ -77,6 +78,7 @@ function showApp() {
 }
 
 function showLogin() {
+  stopMonitor();
   ++refreshID;
   state.ready = state.loading = false;
   state.status = null;
@@ -111,6 +113,7 @@ function bindEvents() {
     if (state.view === "dashboard") renderDashboard();
     if (state.view === "tunnels") renderTunnels();
     if (state.view === "settings") renderSettings();
+    if (state.view === "monitor") monitor();
   });
   $("logout-btn").addEventListener("click", async () => {
     await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});

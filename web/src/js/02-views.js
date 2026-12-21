@@ -1,3 +1,5 @@
+const badge = text => h("span",{class:pillClass(text),text});
+const muted = text => h("div",{class:"muted ltr-val",text});
 function placeholder(el) {
   if (state.tunnels.length) return false;
   const msg = state.ready ? t("no_tunnels") : state.loading ? "…" :
@@ -23,7 +25,7 @@ function drawRoute(list,active) {
     h("div",{class:"muted",text:label}),
     h("bdi",{class:"ltr-val",title:name,text:name||"—"}));
   const path = h("div",{class:"path"},
-    h("span",{class:pillClass(current.state),text:current.state||"—"}),
+    badge(current.state||"—"),
     h("small",{class:"ltr-val",text:[current.protocol,current.direction,current.rtt>0?current.rtt.toFixed(1)+" ms":""].join(" · ").replace(/ · $/,"")}));
   if (picker!==old) box.replaceChildren(picker);
   box.lastElementChild!==picker && box.lastElementChild.remove();
@@ -74,13 +76,13 @@ function renderDashboard(sample) {
   const rows = state.tunnels.map((tn) => {
     return h("tr", null,
       h("td", { class: "ltr-val", text: tn.name }),
-      h("td", null, h("span", { class: pillClass(tn.state), text: tn.state || "OFF" })),
+      h("td", null, badge(tn.state || "OFF")),
       h("td", null, h("span", { class: "pill pill-cyan ltr-val", text: tn.direction })),
       h("td", { class: "ltr-val", text: tn.protocol || "tcp-tls" }),
       h("td", { class: "ltr-val", text: tn.rtt > 0 ? tn.rtt.toFixed(1) + " ms" : "—" })
     );
   });
-  wrap.appendChild(h("table", null,
+  wrap.append(h("table", null,
     h("thead", null, h("tr", null, (state.lang === "fa" ?
       ["نام","وضعیت","جهت","پروتکل","تأخیر"] :
       ["Name","State","Dir","Transport","RTT"]).map(text => h("th",{text})))),
@@ -89,6 +91,7 @@ function renderDashboard(sample) {
 }
 
 function renderTunnels() {
+  const stat=(title,text)=>h("div",{class:"tc-stat"},h("span",null,title),h("strong",{class:"ltr-val",text}));
   const grid = $("tunnels-grid");
   clear(grid);
   if (placeholder(grid)) return;
@@ -98,22 +101,22 @@ function renderTunnels() {
     const card = h("article", { class: "tunnel-card" },
       h("div", { class: "tc-head" },
         h("div", { class: "tc-name ltr-val", text: tn.name }),
-        h("span", { class: pillClass(tn.state), text: tn.state || "OFF" })
+        badge(tn.state || "OFF")
       ),
       h("div", { class: "tc-badges" },
         h("span", { class: "pill pill-cyan ltr-val", text: tn.direction }),
         h("span", { class: "pill pill-amber ltr-val", text: tn.protocol || "tcp-tls" }),
         tn.mode === "l3" ? h("span", { class: "pill pill-info ltr-val", text: "L3 TUN" }) : null
       ),
-      h("div", { class: "muted ltr-val", text: tn.endpoint + (tn.peer_ip ? "  ⇄  " + tn.peer_ip : "") }),
+      muted(tn.endpoint + (tn.peer_ip ? "  ⇄  " + tn.peer_ip : "")),
       h("div", { class: "tc-stats" },
-        h("div", { class: "tc-stat" }, h("span", { text: "RTT / Jitter" }), h("strong", { class: "ltr-val", text: (tn.rtt > 0 ? tn.rtt.toFixed(1) : "—") + " / " + (tn.jitter > 0 ? tn.jitter.toFixed(1) : "—") + " ms" })),
-        h("div", { class: "tc-stat" }, h("span", { text: "Loss / Retx" }), h("strong", { class: "ltr-val", text: Number(tn.loss || 0).toFixed(1) + "% / " + Number(tn.retransmit_pct || 0).toFixed(1) + "%" })),
-        h("div", { class: "tc-stat" }, h("span", { text: "Speed ↓/↑" }), h("strong", { class: "ltr-val", text: Number(tn.down || 0).toFixed(1) + " / " + Number(tn.up || 0).toFixed(1) + " Mbps" })),
-        h("div", { class: "tc-stat" }, h("span", { text: "Uptime" }), h("strong", { class: "ltr-val", text: fmtUptime(tn.uptime_sec) }))
+        stat("RTT / Jitter",(tn.rtt > 0 ? tn.rtt.toFixed(1) : "—") + " / " + (tn.jitter > 0 ? tn.jitter.toFixed(1) : "—") + " ms"),
+        stat("Loss / Retx",Number(tn.loss || 0).toFixed(1) + "% / " + Number(tn.retransmit_pct || 0).toFixed(1) + "%"),
+        stat("Speed ↓/↑",Number(tn.down || 0).toFixed(1) + " / " + Number(tn.up || 0).toFixed(1) + " Mbps"),
+        stat("Uptime",fmtUptime(tn.uptime_sec))
       ),
       tn.quota_gb > 0 ? h("div", null,
-        h("div", { class: "muted ltr-val", text: "Quota: " + fmtBytes(tn.used_bytes) + " / " + tn.quota_gb + " GB (" + quotaPct.toFixed(0) + "%)" }),
+        muted("Quota: " + fmtBytes(tn.used_bytes) + " / " + tn.quota_gb + " GB (" + quotaPct.toFixed(0) + "%)"),
         h("div", { class: "quota-bar" }, h("div", { class: fillCls, style: "width:" + quotaPct.toFixed(1) + "%" }))
       ) : null,
       h("div", { class: "tc-actions" },
@@ -123,7 +126,7 @@ function renderTunnels() {
         action(t("del"),()=>confirmDelete(tn.name),"danger btn-sm")
       )
     );
-    grid.appendChild(card);
+    grid.append(card);
   });
 }
 
@@ -229,21 +232,21 @@ async function toggleTunnel(tn) {
 function openImportModal() {
   const ta = h("textarea", { class: "input ltr-val", rows: "4", placeholder: "rd://..." });
   const resBox = h("div", { class: "hidden" });
-  const applyBtn = h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("apply"), onClick: async () => {
+  const applyBtn = action(t("apply"), async () => {
     try {
       const res = await api("/api/v1/tunnels/import", { method: "POST", body: { link: ta.value.trim(), role: "secondary" } });
       clear(resBox);
       resBox.className = "code-box";
       const hs = res.handshake || {};
-      resBox.appendChild(h("div", null,
-        h("span", { class: pillClass(hs.code), text: hs.code || "IMPORTED" }),
+      resBox.append(h("div", null,
+        badge(hs.code || "IMPORTED"),
         "  " + (hs.detail || "")
       ));
       toast("Imported " + ((res.profile && res.profile.name) || ""));
       await loadAll();
     } catch (e) { toast(e.message, "err"); }
-  }});
-  openModal(t("import_rd"), [h("label", { class: "field" }, h("span", { text: "rd:// Setup Link" }), ta), resBox],
+  });
+  openModal(t("import_rd"), [field("rd:// Setup Link",ta), resBox],
     [cancel(), applyBtn]);
 }
 
@@ -257,8 +260,8 @@ async function openShareModal(name) {
       h("div", { class: "code-box", text: cmd })
     ];
     openModal(t("share_qr") + " — " + name, nodes, [
-      h("button", { class: "btn btn-ghost", type: "button", text: "Copy rd://", onClick: () => { copyText(data.link); } }),
-      h("button", { class: "btn btn-amber", type: "button", text: "Copy CLI", onClick: () => { copyText(cmd); } })
+      action("Copy rd://",()=>copyText(data.link),"ghost",false),
+      action("Copy CLI",()=>copyText(cmd),"amber",false)
     ]);
   } catch (e) { toast(e.message, "err"); }
 }
@@ -266,14 +269,14 @@ async function openShareModal(name) {
 function confirmDelete(name) {
   openModal(t("del") + " — " + name, [h("p", { class: "muted", text: "Atomically remove tunnel from tunnels.yaml (.bak saved)?" })], [
     cancel(),
-    h("button", { "data-control": true, class: "btn btn-danger", type: "button", text: t("del"), onClick: async () => {
+    action(t("del"), async () => {
       try {
         await api(pathFor(name), { method: "DELETE" });
         closeModal();
         toast("Deleted " + name);
         await loadAll();
       } catch (e) { toast(e.message, "err"); }
-    }})
+    }, "danger")
   ]);
 }
 
@@ -284,17 +287,17 @@ function renderCoordSnapshot(snap) {
   if (snap.join_command) {
     clear(codeBox);
     codeBox.classList.remove("hidden");
-    codeBox.appendChild(h("div", { text: snap.join_command }));
-    codeBox.appendChild(h("button", { class: "btn btn-ghost btn-sm", type: "button", style: "margin-top:8px", text: t("copy"), onClick: () => { copyText(snap.join_command); } }));
+    codeBox.append(h("div", { text: snap.join_command }));
+    codeBox.append(action(t("copy"),()=>copyText(snap.join_command),"ghost btn-sm",false));
   }
   const meta = $("coord-meta");
   clear(meta);
-  if (snap.host) meta.appendChild(h("span", { class: "pill pill-cyan ltr-val", text: snap.host + " <-> " + (snap.peer_addr || "waiting") }));
-  meta.appendChild(h("span", { class: "pill pill-amber ltr-val", text: (snap.depth || "standard") + "/" + (snap.direction_scope || "both") }));
-  meta.appendChild(h("span", { class: "pill pill-amber ltr-val", text: "Phase: " + (snap.phase || "idle") + " " + (snap.percent || 0) + "%" }));
-  if (snap.elapsed_sec > 0) meta.appendChild(h("span", { class: "pill pill-info ltr-val", text: snap.elapsed_sec + "s" }));
-  if (snap.path_mtu > 0) meta.appendChild(h("span", { class: "pill pill-emerald ltr-val", text: "MTU " + snap.path_mtu + " / MSS " + (snap.tcp_mss_clamp || 0) }));
-  meta.appendChild(h("span", { class: "muted ltr-val", text: "UP=Dialer->Listener · DOWN=Listener->Dialer" }));
+  if (snap.host) meta.append(h("span", { class: "pill pill-cyan ltr-val", text: snap.host + " <-> " + (snap.peer_addr || "waiting") }));
+  meta.append(h("span", { class: "pill pill-amber ltr-val", text: (snap.depth || "standard") + "/" + (snap.direction_scope || "both") }));
+  meta.append(h("span", { class: "pill pill-amber ltr-val", text: "Phase: " + (snap.phase || "idle") + " " + (snap.percent || 0) + "%" }));
+  if (snap.elapsed_sec > 0) meta.append(h("span", { class: "pill pill-info ltr-val", text: snap.elapsed_sec + "s" }));
+  if (snap.path_mtu > 0) meta.append(h("span", { class: "pill pill-emerald ltr-val", text: "MTU " + snap.path_mtu + " / MSS " + (snap.tcp_mss_clamp || 0) }));
+  meta.append(h("span", { class: "muted ltr-val", text: "UP=Dialer->Listener · DOWN=Listener->Dialer" }));
 
   renderCoordTable($("coord-rev-table"), snap.reverse_rows || []);
   renderCoordTable($("coord-dir-table"), snap.direct_rows || []);
@@ -305,16 +308,16 @@ function renderCoordSnapshot(snap) {
     win.classList.remove("hidden");
     const br = snap.best.best_reverse;
     const bd = snap.best.best_direct;
-    win.appendChild(h("div", { class: "card-head" }, h("h3", { class: "ltr-val", text: "BEST SETTINGS" })));
-    if (br) win.appendChild(h("div", { class: "muted ltr-val", text: "Best Reverse: " + br.protocol + " · RTT " + Number(br.rtt_ms || 0).toFixed(1) + "ms · Score " + br.score }));
-    if (bd) win.appendChild(h("div", { class: "muted ltr-val", text: "Best Direct: " + bd.protocol + " · RTT " + Number(bd.rtt_ms || 0).toFixed(1) + "ms · Score " + bd.score }));
+    win.append(h("div", { class: "card-head" }, h("h3", { class: "ltr-val", text: "BEST SETTINGS" })));
+    if (br) win.append(muted("Best Reverse: " + br.protocol + " · RTT " + Number(br.rtt_ms || 0).toFixed(1) + "ms · Score " + br.score));
+    if (bd) win.append(muted("Best Direct: " + bd.protocol + " · RTT " + Number(bd.rtt_ms || 0).toFixed(1) + "ms · Score " + bd.score));
     const pick = snap.best.recommended_direction === "direct" && bd ? bd : br || bd;
     const pickDir = pick === bd ? "direct" : "reverse";
-    win.appendChild(h("div", { class: "btn-row", style: "margin-top:12px" },
-      h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("create_winner"), onClick: () => {
+    win.append(h("div", { class: "btn-row", style: "margin-top:12px" },
+      action(t("create_winner"), () => {
         switchView("tunnels");
         openNewTunnelModal({ protocol: pick.protocol, direction: pickDir, preset: snap.best.recommended_preset || "balance", tcp_mss_clamp: snap.best.tcp_mss_clamp || 0 });
-      }})
+      })
     ));
   } else {
     win.classList.add("hidden");
@@ -324,23 +327,16 @@ function renderCoordSnapshot(snap) {
 function renderCoordTable(el, rows) {
   clear(el);
   if (!rows.length) {
-    el.appendChild(h("p", { class: "muted", text: "Waiting for coordinator measurements…" }));
+    el.append(h("p", { class: "muted", text: "Waiting for coordinator measurements…" }));
     return;
   }
-  const bodyRows = rows.map((r) => {
-    return h("tr", null,
-      h("td", { class: "ltr-val", text: r.protocol }),
-      h("td", null, h("span", { class: pillClass(r.status), text: r.status || "PENDING" })),
-      h("td", { class: "ltr-val", text: r.rtt_ms > 0 ? r.rtt_ms.toFixed(1) + " ms" : "—" }),
-      h("td", { class: "ltr-val", text: r.jitter_ms > 0 ? r.jitter_ms.toFixed(1) + " ms" : "—" }),
-      h("td", { class: "ltr-val", text: Number(r.loss_pct || 0).toFixed(1) + "%" }),
-      h("td", { class: "ltr-val", text: r.up_mbps > 0 ? r.up_mbps.toFixed(1) : "—" }),
-      h("td", { class: "ltr-val", text: r.down_mbps > 0 ? r.down_mbps.toFixed(1) : "—" }),
-      h("td", { class: "ltr-val", text: String(r.score || 0) }),
-      h("td", { class: "muted ltr-val", text: r.detail || "" })
-    );
-  });
-  el.appendChild(h("table", null,
+  const metric = (n,unit="") => n>0?n.toFixed(1)+unit:"—";
+  const cell = text => h("td",{class:"ltr-val",text});
+  const bodyRows = rows.map(r => h("tr",null,
+    cell(r.protocol),h("td",null,badge(r.status||"PENDING")),
+    cell(metric(r.rtt_ms," ms")),cell(metric(r.jitter_ms," ms")),cell(Number(r.loss_pct||0).toFixed(1)+"%"),
+    cell(metric(r.up_mbps)),cell(metric(r.down_mbps)),cell(String(r.score||0)),cell(r.detail||"")));
+  el.append(h("table", null,
     h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up", "Down", "Score", "Note"].map((lbl) => { return h("th", { text: lbl }); }))),
     h("tbody", null, bodyRows)
   ));
@@ -388,49 +384,47 @@ function connectCoordSSE() {
 }
 
 async function renderSettings() {
-  const box = $("settings-body");
-  clear(box);
+  const box = h("div");
+  $("settings-body").replaceChildren(box);
   if (state.subtab === "doctor") {
-    box.appendChild(h("p", { class: "muted", text: "Loading diagnostics…" }));
+    box.textContent="…";
     try {
-      const rep = await api("/api/v1/doctor?mask=true");
-      clear(box);
-      const checks = (rep.checks || []).slice();
-      const priority = { FAIL: 0, WARN: 1, INFO: 2, PASS: 3 };
-      checks.sort(function (a, b) { return priority[a.status] - priority[b.status]; });
-      box.appendChild(h("div", { class: "card-head" },
-        h("h3", { class: "ltr-val", text: "Overall: " + (rep.overall_status || "UNKNOWN") }),
-        h("button", { class: "btn btn-amber btn-sm", type: "button", text: t("copy_masked"), onClick: () => { copyText(JSON.stringify(rep, null, 2)); } })
-      ));
-      checks.forEach((c) => {
-        const hint = state.lang === "fa" && c.suggestion_fa ? c.suggestion_fa : c.suggestion;
-        box.appendChild(h("div", { style: "display:flex;flex-wrap:wrap;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);align-items:baseline" },
-          h("span", { class: pillClass(c.status), text: c.status }),
-          h("strong", { class: "ltr-val", text: c.name }),
-          h("div", { style: "flex:1 1 240px;min-width:0;overflow-wrap:anywhere" },
-            h("div", { class: "ltr-val", text: c.summary }),
-            hint ? h("div", { class: "muted", dir: "auto", text: hint }) : null)
-        ));
-      });
-    } catch (e) { clear(box); box.appendChild(h("div", { class: "form-err", text: e.message })); }
+      const rep=await api("/api/v1/doctor?mask=true");
+      const checks=rep.checks || [];
+      const rank=c=>["FAIL","WARN","INFO","PASS"].indexOf(c.status);
+      checks.sort((a,b)=>rank(a)-rank(b));
+      box.replaceChildren(h("div",{class:"view-toolbar"},
+        h("strong",{text:rep.overall_status||"—"}),
+        action(t("nav_monitor"),()=>switchView("monitor"),"ghost",false),
+        action(t("copy_masked"),()=>copyText(JSON.stringify(rep,null,2)),"amber",false)));
+      for(const c of checks) {
+        const hint=fa(c.suggestion_fa,c.suggestion)||c.suggestion;
+        box.append(h("div",{class:"diff-row"},badge(c.status),h("strong",{text:c.name}),
+          h("div",{dir:"auto",text:c.summary}),hint && h("small",{class:"muted",dir:"auto",text:hint})));
+      }
+    } catch(e) { box.textContent=e.message; }
     return;
   }
   if (state.subtab === "proxy") {
     try {
       const st = await api("/api/v1/proxy/status");
-      const kindSel = h("select", { "data-control": true, class: "input ltr-val" }, h("option", { value: "socks5", text: "socks5" }), h("option", { value: "http", text: "http" }));
-      const bindInp = h("input", { "data-control": true, class: "input ltr-val", type: "text", value: st.bind || "127.0.0.1:1080" });
-      box.appendChild(h("div", { class: "muted ltr-val", style: "margin-bottom:12px", text: "Enabled: " + Boolean(st.enabled) + " · Bind: " + (st.bind || "—") }));
-      box.appendChild(h("div", { class: "split-grid" }, h("label", { class: "field" }, h("span", { text: "Kind" }), kindSel), h("label", { class: "field" }, h("span", { text: "Bind" }), bindInp)));
-      box.appendChild(h("div", { class: "btn-row" },
-        h("button", { "data-control": true, class: "btn btn-amber", type: "button", text: t("enable"), onClick: async () => {
-          try { await api("/api/v1/proxy", { method: "POST", body: { action: "enable", kind: kindSel.value, bind: bindInp.value.trim() } }); toast("Proxy enabled"); renderSettings(); } catch (e) { toast(e.message, "err"); }
-        }}),
-        h("button", { "data-control": true, class: "btn btn-danger", type: "button", text: t("disable"), onClick: async () => {
-          try { await api("/api/v1/proxy", { method: "POST", body: { action: "disable" } }); toast("Proxy disabled"); renderSettings(); } catch (e) { toast(e.message, "err"); }
-        }})
-      ));
-    } catch (e) { box.appendChild(h("div", { class: "form-err", text: e.message })); }
+      const kind = select(["socks5","http"],st.kind);
+      const bind = input(st.bind || "127.0.0.1:1080");
+      for (const el of [kind,bind]) {
+        el.dataset.control="";
+        applyControlPermission(el);
+      }
+      const toggle = (op,color) => action(t(op),async () => {
+        try {
+          const body = op==="enable"?{action:op,kind:kind.value,bind:bind.value.trim()}:{action:op};
+          await api("/api/v1/proxy",{method:"POST",body});
+          if(box.isConnected) renderSettings();
+        } catch(e) { toast(e.message,"err"); }
+      },color);
+      box.append(muted("Enabled: "+Boolean(st.enabled)+" · "+(st.bind||"—")),
+        pair(field("Kind",kind),field("Bind",bind)),
+        h("div",{class:"btn-row"},toggle("enable"),toggle("disable","danger")));
+    } catch(e) { box.textContent=e.message; }
     return;
   }
   if (state.subtab === "access") {
@@ -438,12 +432,12 @@ async function renderSettings() {
       const s = await api("/api/v1/settings");
       const p = s.panel || {};
       const c = s.config || {};
-      box.appendChild(h("div", { class: "form-stack ltr-val" },
+      box.append(h("div", { class: "form-stack ltr-val" },
         h("div", { class: "muted", text: "Listen: " + (c.listen_addr || "—") + " · BasePath: " + (p.base_path || "/") }),
         h("div", { class: "muted", text: "Domain: " + (c.domain || "—") + " · TLS: " + (p.tls_mode || "off") }),
         h("div", { class: "muted", text: "2FA TOTP: " + Boolean(p.totp_enabled) + " · Passkeys: " + (p.passkeys_count || 0) })
       ));
-    } catch (e) { box.appendChild(h("div", { class: "form-err", text: e.message })); }
+    } catch (e) { box.append(h("div", { class: "form-err", text: e.message })); }
     return;
   }
   let capRow = h("div", { class: "muted", text: "Checking CAP_NET_RAW…" });
@@ -451,16 +445,16 @@ async function renderSettings() {
     const cap = await api("/api/v1/system/capabilities");
     capRow = h("div", { class: "btn-row" },
       h("span", { class: pillClass(cap.enabled ? "ok" : "warn"), text: "CAP_NET_RAW: " + (cap.status || (cap.enabled ? "ENABLED" : "MISSING")) }),
-      h("button", { "data-control": true, class: "btn btn-amber btn-sm", type: "button", text: "Enable CAP_NET_RAW (1-Click)", onClick: async () => {
+      action("Enable CAP_NET_RAW (1-Click)", async () => {
         try {
           await api("/api/v1/system/capabilities", { method: "POST", body: {} });
           toast("CAP_NET_RAW enabled");
           renderSettings();
         } catch (e) { toast(e.message, "err"); }
-      }})
+      }, "amber btn-sm")
     );
   } catch (_) {}
-  box.appendChild(h("div", { class: "form-stack" },
+  box.append(h("div", { class: "form-stack" },
     capRow,
     h("div", { class: "code-box", text: "sudo bash scripts/tune-linux-tunnel.sh" }),
     h("div", { class: "code-box", text: "sudo rd backup create --out /root/node.rdbak" }),

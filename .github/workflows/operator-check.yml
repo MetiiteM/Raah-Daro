@@ -17,5 +17,6 @@ jobs:
           go-version: '1.27.4'
           cache: false
       - run: node --check web/static/app.js
+      - run: node --test tests/monitor.test.cjs
       - run: go test -mod=vendor -race ./web ./internal/panel ./internal/menu
       - run: make check

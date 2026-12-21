@@ -10,7 +10,8 @@ const I18N = {
     nav_dashboard: "داشبورد",
     nav_tunnels: "تونل‌ها",
     nav_test: "تست اتصال",
-    nav_settings: "تنظیمات و عیب‌یابی",
+    nav_monitor: "پایش",
+    nav_settings: "تنظیمات",
     offline: "آفلاین",
     access_pending: "بررسی دسترسی…",
     access_unknown: "دسترسی نامشخص",
@@ -65,7 +66,8 @@ const I18N = {
     nav_dashboard: "Dashboard",
     nav_tunnels: "Tunnels",
     nav_test: "Connection Test",
-    nav_settings: "Settings & Doctor",
+    nav_monitor: "Monitor",
+    nav_settings: "Settings",
     offline: "Offline",
     access_pending: "Checking access…",
     access_unknown: "Access unknown",
@@ -130,7 +132,7 @@ const state = {
 };
 
 function t(key) {
-  return (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+  return I18N[state.lang]?.[key] || I18N.en[key] || key;
 }
 
 function $(id) {
@@ -138,9 +140,7 @@ function $(id) {
 }
 
 function clear(node) {
-  while (node && node.firstChild) {
-    node.removeChild(node.firstChild);
-  }
+  node?.replaceChildren();
 }
 
 function h(tag, attrs, ...children) {
@@ -268,12 +268,8 @@ function copyText(str) {
 
 function openModal(title, bodyNodes, footNodes) {
   $("modal-title").textContent = title;
-  const mb = $("modal-body");
-  const mf = $("modal-foot");
-  clear(mb);
-  clear(mf);
-  (bodyNodes || []).forEach((n) => { if (n) mb.appendChild(n); });
-  (footNodes || []).forEach((n) => { if (n) mf.appendChild(n); });
+  $("modal-body").replaceChildren(...bodyNodes.filter(Boolean));
+  $("modal-foot").replaceChildren(...footNodes.filter(Boolean));
   $("modal-backdrop").classList.remove("hidden");
 }
 
@@ -283,9 +279,9 @@ function closeModal() {
 
 function pillClass(st) {
   const s = String(st || "").toLowerCase();
-  if (s === "up" || s === "ok" || s === "pass" || s === "connected" || s === "active") return "pill pill-emerald";
-  if (s === "connecting" || s === "unstable" || s === "warn") return "pill pill-amber";
-  if (s === "testing" || s === "info" || s === "skipped") return "pill pill-cyan";
+  if (/^(up|ok|pass|connected|active)$/.test(s)) return "pill pill-emerald";
+  if (/^(connecting|unstable|warn|warning)$/.test(s)) return "pill pill-amber";
+  if (/^(testing|info|debug|skipped)$/.test(s)) return "pill pill-cyan";
   return "pill pill-off";
 }
 

@@ -321,6 +321,24 @@ func ApplyBundle(ctx context.Context, dir, socket, link, localRole string) (tunn
 	if localRole == "" {
 		localRole = "secondary"
 	}
+	// A rejected duplicate must not consume the remote token or change local trust.
+	rows, rev, offline, err := loadProfiles(ctx, dir, socket)
+	if err != nil {
+		return tunnels.Profile{}, env, err
+	}
+	for _, x := range rows {
+		if strings.EqualFold(x.Name, env.Profile.Name) {
+			return tunnels.Profile{}, env, fmt.Errorf("tunnel %q already exists; use link repair on the pending node", x.Name)
+		}
+	}
+	var ps *peer.Store
+	known := false
+	if env.PeerNodeID != "" && env.PeerFingerprint != "" {
+		ps, known, err = checkedPeer(dir, env.PeerNodeID, env.PeerFingerprint)
+		if err != nil {
+			return tunnels.Profile{}, env, err
+		}
+	}
 	localID, err := EnsureIdentity(dir, localRole)
 	if err != nil {
 		return tunnels.Profile{}, env, fmt.Errorf("init local identity: %w", err)
@@ -334,11 +352,7 @@ func ApplyBundle(ctx context.Context, dir, socket, link, localRole string) (tunn
 	}
 
 	// Auto-trust sender's Ed25519 identity when embedded in v2 link (no manual pairing step!).
-	if env.PeerNodeID != "" && env.PeerFingerprint != "" {
-		ps, err := peer.NewStore(dir)
-		if err != nil {
-			return tunnels.Profile{}, env, fmt.Errorf("load peer store: %w", err)
-		}
+	if ps != nil && !known {
 		lastAddr := env.Host
 		if env.PeerRole == "" {
 			env.PeerRole = "primary"
@@ -386,15 +400,6 @@ func ApplyBundle(ctx context.Context, dir, socket, link, localRole string) (tunn
 		}
 	}
 
-	rows, rev, offline, err := loadProfiles(ctx, dir, socket)
-	if err != nil {
-		return tunnels.Profile{}, env, err
-	}
-	for _, x := range rows {
-		if strings.EqualFold(x.Name, p.Name) {
-			return tunnels.Profile{}, env, fmt.Errorf("tunnel %q already exists", p.Name)
-		}
-	}
 	if offline {
 		path := filepath.Join(dir, "tunnels.yaml")
 		if err = os.MkdirAll(dir, 0700); err == nil {

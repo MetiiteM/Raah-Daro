@@ -214,6 +214,10 @@ func ConsumeBootstrapToken(dataDir, token, remoteNodeID, remoteFingerprint, remo
 		return "", errors.New("bootstrap profile is bound to a different peer")
 	}
 
+	ps, known, err := checkedPeer(dataDir, remoteNodeID, remoteFingerprint)
+	if err != nil {
+		return "", err
+	}
 	// Atomically burn token before pinning peer so replay cannot succeed.
 	rec.Used = true
 	rec.UsedBy = remoteNodeID
@@ -225,19 +229,17 @@ func ConsumeBootstrapToken(dataDir, token, remoteNodeID, remoteFingerprint, remo
 	if remoteRole == "" {
 		remoteRole = "secondary"
 	}
-	ps, err := peer.NewStore(dataDir)
-	if err != nil {
-		return "", fmt.Errorf("load peer store: %w", err)
-	}
-	if err := ps.AddOrUpdatePeer(&peer.Peer{
-		NodeID:      remoteNodeID,
-		Fingerprint: remoteFingerprint,
-		Role:        remoteRole,
-		LastAddress: remoteAddr,
-		PairedAt:    now,
-		Status:      "paired",
-	}); err != nil {
-		return "", fmt.Errorf("pin remote peer: %w", err)
+	if !known {
+		if err := ps.AddOrUpdatePeer(&peer.Peer{
+			NodeID:      remoteNodeID,
+			Fingerprint: remoteFingerprint,
+			Role:        remoteRole,
+			LastAddress: remoteAddr,
+			PairedAt:    now,
+			Status:      "paired",
+		}); err != nil {
+			return "", fmt.Errorf("pin remote peer: %w", err)
+		}
 	}
 
 	if target.Peer != remoteNodeID {

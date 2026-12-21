@@ -245,6 +245,54 @@ UNIT
   systemctl daemon-reload
 }
 
+# Only restart active units configured to run this installation. The running
+# executable may already be stale after an earlier upgrade.
+active=()
+snapshot_units() {
+  local svc rc start deps daemon_active=
+  for svc in "$service" raah-daro-panel.service raah-daro-bot.service; do
+    if systemctl is-active --quiet "$svc"; then
+      [[ $svc != "$service" ]] || daemon_active=1
+      start=$(systemctl show -p ExecStart --value "$svc") || die "Cannot inspect $svc"
+      [[ $start == *"path=$bin ;"* ]] || continue
+      if [[ -z $daemon_active ]]; then
+        deps=$(systemctl show -p Wants -p Requires --value "$svc") || die "Cannot inspect $svc dependencies"
+        [[ " ${deps//$'\n'/ } " != *" $service "* ]] || die "Restarting $svc would start the inactive daemon"
+      fi
+      active+=("$svc")
+    else
+      rc=$?
+      [[ $rc == 3 || $rc == 4 ]] || die "Cannot determine state of $svc"
+    fi
+  done
+}
+
+# A simple service can exit after systemctl restart returns successfully.
+# Check the actual executable and require the same PID over consecutive samples.
+restart_active() {
+  local svc pid pass failed=
+  local -A pids=()
+  for svc in "${active[@]}"; do
+    if ! systemctl restart "$svc"; then
+      echo "Restart failed for $svc" >&2
+      failed=1
+    fi
+  done
+  [[ -z $failed ]] || return 1
+  for pass in 1 2 3; do
+    sleep 1
+    for svc in "${active[@]}"; do
+      pid=$(systemctl show -p MainPID --value "$svc") || return 1
+      if ! systemctl is-active --quiet "$svc" ||
+         [[ ! $pid =~ ^[1-9][0-9]*$ || ${pids[$svc]:-$pid} != "$pid" || ! /proc/$pid/exe -ef $bin ]]; then
+        echo "Process health check failed for $svc" >&2
+        return 1
+      fi
+      pids[$svc]=$pid
+    done
+  done
+}
+
 if exists "$link"; then
   [[ -L $link && $(readlink -m "$link") == "$bin" ]] || die "Unrelated $link exists"
 fi
@@ -278,17 +326,12 @@ case $action in
       trusted=1
     fi
     stage
-    active=
-    if systemctl is-active --quiet "$service"; then
-      active=1
-    else
-      [[ $? == 3 ]] || die "Cannot determine daemon state"
-    fi
-    cp -p "$bin" "$tmp/old"
+    snapshot_units
+    ln "$bin" "$tmp/old"
     mv -T "$tmp/new" "$bin"
-    if [[ -n $active ]] && ! systemctl restart "$service"; then
+    if ((${#active[@]})) && ! restart_active; then
       mv -T "$tmp/old" "$bin"
-      systemctl restart "$service"
+      restart_active || die "Original binary restored but service recovery failed. Check systemd."
       die "Restart failed. Restored the original binary."
     fi
     mv -T "$tmp/old" "$prev"

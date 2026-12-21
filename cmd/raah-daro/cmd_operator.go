@@ -27,6 +27,21 @@ func operator(command string, args []string) error {
 	ctx := context.Background()
 	if command == "link" {
 		name := fs.String("tunnel", "", "profile name")
+		if action == "repair" {
+			node := fs.String("peer", "", "paired remote node ID")
+			fp := fs.String("fingerprint", "", "full fingerprint confirmed on the remote node")
+			if err := fs.Parse(args); err != nil {
+				return err
+			}
+			if fs.NArg() != 0 || *name == "" || *node == "" || *fp == "" {
+				return errors.New("usage: rd link repair --tunnel NAME --peer NODE_ID --fingerprint SHA256_HEX")
+			}
+			if err := setuplink.RepairPending(*dir, *name, "", *node, *fp); err != nil {
+				return err
+			}
+			fmt.Println("Local binding saved. Check rd status on both nodes before using the tunnel.")
+			return nil
+		}
 		if err := fs.Parse(args); err != nil {
 			return err
 		}

@@ -7,7 +7,7 @@ root=$(mktemp -d)
 export root
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root"/{etc/systemd/system,var/lib,usr/local/bin}
-sed -e 's/\$EUID == 0/1 == 1/' -e "s|/usr/local/bin|$root/usr/local/bin|g" \
+sed -e 's/\$EUID == 0/1 == 1/' -e "s|/usr/local/bin|$root/usr/local/bin|g" -e "s|/proc/|$root/proc/|g" \
     -e "s|/etc/|$root/etc/|g" -e "s|/var/lib/|$root/var/lib/|g" install.sh > "$root/run"
 ! grep -E '^(bin|unit|etc|data|prev|link)=/(usr|etc|var)/' "$root/run" || exit 1
 
@@ -24,10 +24,33 @@ install() {
   command install "${args[@]}"
 }
 systemctl() {
-  if [[ $1 == is-active ]]; then [[ -e $root/active ]] || return 3; return 0; fi
-  if [[ $1 == restart && -e $root/fail ]]; then rm "$root/fail"; return 1; fi
+  local svc=${!#} pid
+  case $svc in
+    raah-daro.service) pid=11 ;;
+    raah-daro-panel.service) pid=12 ;;
+    raah-daro-bot.service) pid=13 ;;
+  esac
+  case $1 in
+    is-active) [[ -e $root/active.$pid ]] || return 3 ;;
+    show)
+      case $3 in
+        ExecStart)
+          if [[ -e $root/unrelated.$pid ]]; then echo '{ path=/another ; }'
+          else echo "{ path=$bin ; }"; fi ;;
+        MainPID) echo "$pid" ;;
+        Wants) echo raah-daro.service ;;
+        *) return 1 ;;
+      esac ;;
+    restart)
+      echo "$pid" >> "$root/restarted"
+      if [[ -e $root/fail.$pid ]]; then rm "$root/fail.$pid"; return 1; fi
+      if [[ -e $root/stale.$pid ]]; then rm "$root/stale.$pid"; return 0; fi
+      mkdir -p "$root/proc/$pid"
+      ln -f "$bin" "$root/proc/$pid/exe" ;;
+  esac
   return 0
 }
+sleep() { :; }
 curl() {
   local url=${!#} dest
   cat >/dev/null
@@ -44,7 +67,7 @@ curl() {
   esac
   echo 200
 }
-export -f uname getent id useradd groupadd install systemctl curl
+export -f uname getent id useradd groupadd install systemctl curl sleep
 run() { bash "$root/run" "$@" --no-menu; }
 reject() { if run "$@"; then echo "Unexpected success: $*" >&2; exit 1; fi; }
 bin=$root/usr/local/bin/raah-daro
@@ -73,9 +96,26 @@ run update --offline "$root/next" --sha256 "${sum%% *}"
 [[ $("$bin") == second ]]
 run rollback
 [[ $("$bin") == first ]]
-touch "$root/active" "$root/fail"
+[[ ! -e $root/restarted ]]
+touch "$root/active.11" "$root/fail.11"
 reject update --offline "$root/next" --sha256 "${sum%% *}"
-[[ $("$bin") == first && ! -e $root/fail ]]
+[[ $("$bin") == first && ! -e $root/fail.11 ]]
+touch "$root/active.12" "$root/active.13" "$root/unrelated.13" "$root/fail.12"
+: > "$root/restarted"
+reject update --offline "$root/next" --sha256 "${sum%% *}"
+[[ $("$bin") == first && $(cat "$root/restarted") == $'11\n12\n11\n12' ]]
+[[ $bin -ef $root/proc/11/exe && $bin -ef $root/proc/12/exe ]]
+touch "$root/stale.12"
+reject update --offline "$root/next" --sha256 "${sum%% *}"
+[[ $("$bin") == first && $bin -ef $root/proc/12/exe ]]
+rm "$root/unrelated.13"
+run update --offline "$root/next" --sha256 "${sum%% *}"
+[[ $("$bin") == second && $bin -ef $root/proc/13/exe ]]
+run rollback
+[[ $("$bin") == first && $bin -ef $root/proc/12/exe && $bin -ef $root/proc/13/exe ]]
+rm "$root/active.11"
+reject update --offline "$root/next" --sha256 "${sum%% *}"
+[[ $("$bin") == first && $(cat "$envfile") == retained ]]
 run uninstall
 [[ ! -e $bin && $(cat "$envfile") == retained ]]
 run install --version v1 --repo owner/repo --token demo

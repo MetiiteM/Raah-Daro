@@ -163,7 +163,7 @@ func printUsage() {
 	fmt.Println("  addtunnel  Import a unified rd:// setup link (auto-trusts Ed25519 peer & writes tunnels.yaml)")
 	fmt.Println("  migrate    Non-destructively migrate legacy daemon.env to tunnels.yaml")
 	fmt.Println("  test       Iran-hosted connection test coordinator (host | join <code>)")
-	fmt.Println("  link       Export or apply a tunnel setup link")
+	fmt.Println("  link       Export, apply, or repair a pending profile (link repair --help)")
 	fmt.Println("  proxy      Enable, disable or inspect the local proxy")
 	fmt.Println("  linktest   Bidirectional multi-protocol link test (serve|run)")
 	fmt.Println("  version    Display version information")

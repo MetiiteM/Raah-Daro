@@ -103,6 +103,8 @@ func (m *Menu) manageTunnels(ctx context.Context) bool {
 			state := "ON"
 			if prof.Enabled != nil && !*prof.Enabled {
 				state = "OFF"
+			} else if prof.Peer == setuplink.PendingPeerSentinel {
+				state = "PAIR"
 			}
 			quota := "∞"
 			if prof.QuotaGB > 0 {
@@ -180,16 +182,45 @@ func (m *Menu) manageSingleTunnel(ctx context.Context, tPath, rev string, prof t
 	m.renderItem("4", "Verify Handshake", "real mTLS check & root cause")
 	m.renderItem("5", "Live Logs", "tail daemon journal")
 	m.renderItem("6", "Delete with Confirm", "atomic removal with .bak copy")
+	if prof.Peer == setuplink.PendingPeerSentinel {
+		m.renderItem("r", "Repair pairing", "bind this profile to an existing trusted peer")
+	}
 	m.renderItem("0", "Back", "")
 	m.println()
 
-	c, err := m.promptLine("Select [0-6]", "0")
+	c, err := m.promptLine("Select action", "0")
 	if err != nil {
 		return m.handleErr(err)
 	}
 	switch strings.TrimSpace(c) {
 	case "0", "b":
 		return false
+	case "r":
+		if prof.Peer != setuplink.PendingPeerSentinel {
+			return false
+		}
+		m.info("Check the remote identity against rd peers list. Only the local peer reference will change.")
+		id, e := m.promptLine("Remote node ID", "")
+		if e != nil {
+			return m.handleErr(e)
+		}
+		fp, e := m.promptLine("Full fingerprint from the remote node", "")
+		if e != nil {
+			return m.handleErr(e)
+		}
+		ok, e := m.promptConfirm(fmt.Sprintf("Bind %q to %q?", prof.Name, id), false)
+		if e != nil {
+			return m.handleErr(e)
+		}
+		if !ok {
+			return false
+		}
+		if e := setuplink.RepairPending(m.opts.DataDir, prof.Name, rev, id, fp); e != nil {
+			m.errMsg(e.Error())
+		} else {
+			m.ok("Local binding saved. Check rd status on both nodes.")
+		}
+		m.pause()
 	case "1":
 		host := detectPublicHintIP()
 		if link, err := setuplink.ExportBundle(ctx, m.opts.DataDir, m.opts.SocketPath, prof.Name, host); err != nil {

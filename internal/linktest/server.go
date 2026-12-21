@@ -50,6 +50,7 @@ type Server struct {
 	tcpLns        []net.Listener
 	wssLns        []net.Listener
 	quicLns       []*quic.Listener
+	quicPC        net.PacketConn
 	obfsLn        *quic.Listener
 	obfsPC        net.PacketConn
 	asymLn        *quic.Listener
@@ -154,9 +155,19 @@ func StartServer(rawCfg ServerConfig) (*Server, error) {
 
 	// Dedicated native QUIC listener (quic).
 	var quicLns []*quic.Listener
+	var quicPC net.PacketConn
 	if quicPort := protoPorts["quic"]; quicPort > 0 {
 		quicAddr := net.JoinHostPort(cfg.BindAddr, strconv.Itoa(quicPort))
-		qLn, qErr := quic.ListenAddr(quicAddr, tlsCfg, &quic.Config{
+		// Own the packet socket so Close releases the test port even while
+		// QUIC still retains draining connections.
+		pc, err := net.ListenPacket("udp", quicAddr)
+		if err != nil {
+			cleanupAll()
+			return nil, fmt.Errorf("linktest quic listen %s: %w", quicAddr, err)
+		}
+		quicPC = pc
+		cleanups = append(cleanups, func() { _ = pc.Close() })
+		qLn, qErr := quic.Listen(pc, tlsCfg, &quic.Config{
 			HandshakeIdleTimeout: 12 * time.Second,
 			MaxIdleTimeout:       90 * time.Second,
 		})
@@ -229,6 +240,7 @@ func StartServer(rawCfg ServerConfig) (*Server, error) {
 		tcpLns:        tcpLns,
 		wssLns:        wssLns,
 		quicLns:       quicLns,
+		quicPC:        quicPC,
 		obfsLn:        obfsLn,
 		obfsPC:        obfsWrappedPC,
 		spoofHits:     make(map[string]int),
@@ -425,6 +437,9 @@ func (s *Server) Close() error {
 			if qLn != nil {
 				_ = qLn.Close()
 			}
+		}
+		if s.quicPC != nil {
+			_ = s.quicPC.Close()
 		}
 		if s.wgPC != nil {
 			_ = s.wgPC.Close()

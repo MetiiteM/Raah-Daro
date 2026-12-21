@@ -385,9 +385,9 @@ func (m *Menu) manageConnectionTest(ctx context.Context) bool {
 				break
 			}
 		}
-		if final.Done && final.Best.BestReverse != nil {
-			if ok, _ := m.promptConfirm("Create Tunnel with Winner ("+final.Best.BestReverse.Protocol+" reverse)?", true); ok {
-				return m.runSetupIran(ctx, final.Best.BestReverse.Protocol, "reverse", final.Best.TCPMSSClamp)
+		if winner := final.Best.Winner(); final.Done && winner != nil && final.Phase == "done" {
+			if ok, _ := m.promptConfirm("Create Tunnel with Winner ("+winner.Protocol+" "+winner.Direction+")?", true); ok {
+				return m.runSetupIran(ctx, winner.Protocol, winner.Direction, final.Best.TCPMSSClamp)
 			}
 		}
 		m.pause()

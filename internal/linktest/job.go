@@ -10,7 +10,6 @@ import (
 	"io"
 	"math"
 	"net"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -318,9 +317,29 @@ func RunWithProgress(ctx context.Context, rawCfg RunConfig, onUpdate func(Report
 		mu.Unlock()
 	}
 
+	if cfg.echoOnly && ctx.Err() == nil {
+		for i := range rep.Results {
+			r := &rep.Results[i]
+			if r.Status == StatusQueued {
+				r.Status = StatusPass
+				if r.LossPct > 0 {
+					r.Status = StatusLossy
+				}
+				r.Phase, r.ProgressPct = "DONE", 100
+			}
+		}
+		rep.Done, rep.Phase = true, "DONE"
+		rep.DurationMs = time.Since(rep.StartedAt).Milliseconds()
+		recomputeOverallProgressLocked(&rep)
+		emit(true)
+		return rep, nil
+	}
+
 	// Phase 2: Sequential isolated throughput benchmarks on queued carriers.
 	mu.Lock()
-	rep.Phase = "SPEED"
+	if !cfg.echoOnly {
+		rep.Phase = "SPEED"
+	}
 	recomputeOverallProgressLocked(&rep)
 	mu.Unlock()
 	emit(true)
@@ -619,9 +638,7 @@ func benchmarkDirection(ctx context.Context, cfg RunConfig, proto string, port i
 
 	started := time.Now()
 	peak, windowBytes, windowAt := 0.0, int64(0), started
-	warmupCaptured, warmupBytes, warmupSec := false, int64(0), 0.0
 	var lastIntervalMbps float64
-	var steadySamples []float64
 	activeStreamCount := len(initialConns)
 
 	adaptiveBatchSize := func() int {
@@ -654,19 +671,10 @@ func benchmarkDirection(ctx context.Context, cfg RunConfig, proto string, port i
 			defer mu.Unlock()
 			totalBytes += n
 			now := time.Now()
-			elapsed := now.Sub(started).Seconds()
-			if timedMode && !warmupCaptured && elapsed >= 1.0 {
-				warmupCaptured = true
-				warmupBytes = totalBytes
-				warmupSec = elapsed
-			}
 			if seconds := now.Sub(windowAt).Seconds(); seconds >= 0.5 {
 				cur := float64(totalBytes-windowBytes) * 8 / (seconds * 1e6)
 				lastIntervalMbps = cur
 				peak = max(peak, cur)
-				if timedMode && elapsed >= 1.0 {
-					steadySamples = append(steadySamples, cur)
-				}
 				windowAt, windowBytes = now, totalBytes
 			}
 			progress := result
@@ -839,29 +847,19 @@ func benchmarkDirection(ctx context.Context, cfg RunConfig, proto string, port i
 	monitorWg.Wait()
 
 	mu.Lock()
-	samplesCopy := append([]float64(nil), steadySamples...)
 	finalPeak := peak
 	finalBytes := totalBytes
-	capturedWarmup := warmupCaptured
-	finalWarmupBytes := warmupBytes
-	finalWarmupSec := warmupSec
 	mu.Unlock()
 
 	result.Bytes = finalBytes
-	elapsed := max(time.Since(started).Seconds(), 0.000001)
-	avg := float64(finalBytes) * 8 / (elapsed * 1e6)
-	if timedMode && len(samplesCopy) >= 4 {
-		sort.Float64s(samplesCopy)
-		// Top-60% trimmed mean removes TCP slow-start ramp-up and brief scheduler jitter.
-		startIdx := (len(samplesCopy) * 2) / 5
-		var sum float64
-		for _, v := range samplesCopy[startIdx:] {
-			sum += v
-		}
-		avg = sum / float64(len(samplesCopy)-startIdx)
-	} else if timedMode && capturedWarmup && elapsed >= 2.5 && (elapsed-finalWarmupSec) >= 1.0 && finalBytes > finalWarmupBytes {
-		avg = float64(finalBytes-finalWarmupBytes) * 8 / ((elapsed - finalWarmupSec) * 1e6)
+	elapsed := time.Since(started)
+	if elapsed == 0 && finalBytes > 0 {
+		// A small loopback transfer can finish within one clock tick on Windows.
+		// Sample the clock again instead of inventing a transfer duration.
+		time.Sleep(time.Millisecond)
+		elapsed = time.Since(started)
 	}
+	avg := averageMbps(finalBytes, elapsed)
 	result.Mbps, result.PeakMbps = round1(avg), round1(max(finalPeak, avg))
 
 	if timedMode {
@@ -908,6 +906,14 @@ func benchmarkDirection(ctx context.Context, cfg RunConfig, proto string, port i
 		}
 	}
 	return result
+}
+
+// Include slow starts and stalls. Peak rate is reported separately.
+func averageMbps(bytes int64, elapsed time.Duration) float64 {
+	if elapsed <= 0 || bytes <= 0 {
+		return 0
+	}
+	return float64(bytes) * 8 / (elapsed.Seconds() * 1e6)
 }
 
 func clampInt(v, lo, hi int) int {

@@ -530,8 +530,8 @@ const bd = snap.best.best_direct;
 win.appendChild(h("div", { class: "card-head" }, h("h3", { class: "ltr-val", text: "BEST SETTINGS" })));
 if (br) win.appendChild(h("div", { class: "muted ltr-val", text: "Best Reverse: " + br.protocol + " · RTT " + Number(br.rtt_ms || 0).toFixed(1) + "ms · Score " + br.score }));
 if (bd) win.appendChild(h("div", { class: "muted ltr-val", text: "Best Direct: " + bd.protocol + " · RTT " + Number(bd.rtt_ms || 0).toFixed(1) + "ms · Score " + bd.score }));
-const pick = br || bd;
-const pickDir = br ? "reverse" : "direct";
+const pick = snap.best.recommended_direction === "direct" && bd ? bd : br || bd;
+const pickDir = pick === bd ? "direct" : "reverse";
 win.appendChild(h("div", { class: "btn-row", style: "margin-top:12px" },
 h("button", { class: "btn btn-amber", type: "button", text: t("create_winner"), onClick: function () {
 switchView("tunnels");

@@ -92,6 +92,10 @@ func (r *CoordinatorRenderer) renderNonTTYLocked(snap CoordSnapshot) {
 			fmt.Fprintf(r.w, "[linktest] done status=error err=%q\n", snap.Error)
 			return
 		}
+		if snap.Phase == "cancelled" || snap.Best.Winner() == nil {
+			fmt.Fprintf(r.w, "[linktest] done status=%s no recommendation\n", snap.Phase)
+			return
+		}
 		bestRev, bestDir := "none", "none"
 		if snap.Best.BestReverse != nil {
 			bestRev = fmt.Sprintf("%s(score=%d,rtt=%.1fms)", snap.Best.BestReverse.Protocol, snap.Best.BestReverse.Score, snap.Best.BestReverse.RTTMs)
@@ -178,13 +182,26 @@ func FormatCoordinatorFrame(snap CoordSnapshot, isTTY bool) string {
 		if snap.Error != "" {
 			fmt.Fprintf(&b, "  Error        : %s\n", snap.Error)
 		} else {
-			if snap.Best.BestReverse != nil {
-				fmt.Fprintf(&b, "  Best Reverse : %s (RTT %.1f ms · Up %.1f / Down %.1f Mbps · Score %d)\n",
-					snap.Best.BestReverse.Protocol, snap.Best.BestReverse.RTTMs, snap.Best.BestReverse.UpMbps, snap.Best.BestReverse.DownMbps, snap.Best.BestReverse.Score)
+			for _, item := range []struct {
+				label string
+				row   *CoordRow
+			}{{"Best Reverse", snap.Best.BestReverse}, {"Best Direct", snap.Best.BestDirect}} {
+				row := item.row
+				if row == nil {
+					continue
+				}
+				rates := fmt.Sprintf("Up %.1f / Down %.1f Mbps", row.UpMbps, row.DownMbps)
+				if snap.Depth == "quick" {
+					rates = "Echo only"
+				}
+				fmt.Fprintf(&b, "  %-13s: %s (RTT %.1f ms · %s · Score %d)\n", item.label, row.Protocol, row.RTTMs, rates, row.Score)
 			}
-			if snap.Best.BestDirect != nil {
-				fmt.Fprintf(&b, "  Best Direct  : %s (RTT %.1f ms · Up %.1f / Down %.1f Mbps · Score %d)\n",
-					snap.Best.BestDirect.Protocol, snap.Best.BestDirect.RTTMs, snap.Best.BestDirect.UpMbps, snap.Best.BestDirect.DownMbps, snap.Best.BestDirect.Score)
+			if snap.Best.Winner() == nil {
+				b.WriteString("  No eligible measurements.\n")
+				return b.String()
+			}
+			if snap.Best.RecommendedDirection != "" {
+				fmt.Fprintf(&b, "  Recommended  : %s\n", snap.Best.RecommendedDirection)
 			}
 			fmt.Fprintf(&b, "  Preset       : %s  |  MTU: %d  |  MSS Clamp: %d  |  Heartbeat: %ds\n",
 				snap.Best.RecommendedPreset, snap.Best.PathMTU, snap.Best.TCPMSSClamp, snap.Best.HeartbeatSec)

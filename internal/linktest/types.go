@@ -167,6 +167,7 @@ type ServerConfig struct {
 // RunConfig configures the Iran-side bidirectional multi-protocol linktest runner.
 type RunConfig struct {
 	skipMTU          bool
+	echoOnly         bool                        // Coordinator Quick skips both throughput directions.
 	Direction        string                      `json:"direction,omitempty"`
 	ReverseBind      string                      `json:"reverse_bind,omitempty"`
 	ReverseHost      string                      `json:"reverse_host,omitempty"`

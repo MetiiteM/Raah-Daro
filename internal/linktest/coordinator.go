@@ -39,12 +39,13 @@ type CoordRow struct {
 
 // CoordBestSummary holds the crisp BEST SETTINGS card shown on both sides.
 type CoordBestSummary struct {
-	BestReverse       *CoordRow `json:"best_reverse,omitempty"`
-	BestDirect        *CoordRow `json:"best_direct,omitempty"`
-	RecommendedPreset string    `json:"recommended_preset"`
-	PathMTU           int       `json:"path_mtu"`
-	TCPMSSClamp       int       `json:"tcp_mss_clamp"`
-	HeartbeatSec      int       `json:"heartbeat_sec"`
+	BestReverse          *CoordRow `json:"best_reverse,omitempty"`
+	BestDirect           *CoordRow `json:"best_direct,omitempty"`
+	RecommendedDirection string    `json:"recommended_direction,omitempty"`
+	RecommendedPreset    string    `json:"recommended_preset"`
+	PathMTU              int       `json:"path_mtu"`
+	TCPMSSClamp          int       `json:"tcp_mss_clamp"`
+	HeartbeatSec         int       `json:"heartbeat_sec"`
 }
 
 // CoordSnapshot is the complete synchronized state for both CLI and Web Panel SSE.
@@ -143,7 +144,9 @@ func (c CoordinatorConfig) withDefaults() CoordinatorConfig {
 	if c.Pings <= 0 {
 		c.Pings = defPings
 	}
-	if c.SpeedTime == 0 && depth != "quick" {
+	if depth == "quick" {
+		c.SpeedTime = 0
+	} else if c.SpeedTime == 0 {
 		c.SpeedTime = defSpeed
 	}
 	if c.Timeout <= 0 {
@@ -261,6 +264,9 @@ func StartCoordinator(parent context.Context, rawCfg CoordinatorConfig) (*Coordi
 
 	icmpOK, icmpReason := canProbeRawICMP()
 	initRows := func(dir string) []CoordRow {
+		if cfg.DirectionScope != "both" && cfg.DirectionScope != dir {
+			return nil
+		}
 		out := make([]CoordRow, 0, len(cfg.Protocols))
 		for _, p := range cfg.Protocols {
 			st := "QUEUED"
@@ -294,8 +300,8 @@ func StartCoordinator(parent context.Context, rawCfg CoordinatorConfig) (*Coordi
 			ReverseRows:    initRows("reverse"),
 			DirectRows:     initRows("direct"),
 			Best: CoordBestSummary{
-				RecommendedPreset: "balance",
-				HeartbeatSec:      3,
+
+				HeartbeatSec: 3,
 			},
 			UpdatedAt: time.Now().UTC(),
 		},
@@ -342,6 +348,14 @@ func (c *Coordinator) broadcastLocked() {
 		select {
 		case ch <- cp:
 		default:
+			if cp.Done {
+				// Keep the terminal event even for a slow subscriber.
+				select {
+				case <-ch:
+				default:
+				}
+				ch <- cp
+			}
 		}
 	}
 	c.peerMu.Lock()
@@ -354,6 +368,17 @@ func (c *Coordinator) broadcastLocked() {
 
 func (c *Coordinator) acceptLoop() {
 	defer c.wg.Done()
+	stop := context.AfterFunc(c.ctx, func() { _ = c.ln.Close() })
+	defer stop()
+	defer func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.ctx.Err() != nil && !c.snap.Done {
+			c.snap.Done, c.snap.Phase, c.snap.Error = true, "cancelled", ""
+			c.snap.Best = CoordBestSummary{}
+			c.broadcastLocked()
+		}
+	}()
 	for {
 		conn, err := c.ln.Accept()
 		if err != nil {
@@ -373,6 +398,8 @@ func (c *Coordinator) acceptLoop() {
 
 func (c *Coordinator) handlePeer(conn net.Conn) {
 	defer conn.Close()
+	interrupt := context.AfterFunc(c.ctx, func() { _ = conn.Close() })
+	defer interrupt()
 	br := bufio.NewReader(conn)
 	enc := json.NewEncoder(conn)
 
@@ -402,53 +429,48 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 
 	peerHost, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
 	c.mu.Lock()
+	runRev := c.cfg.DirectionScope != "direct"
+	runDir := c.cfg.DirectionScope != "reverse"
+	c.snap.StartedAt = time.Now().UTC()
 	c.snap.PeerConnected = true
 	c.snap.PeerAddr = conn.RemoteAddr().String()
-	c.snap.Phase = "reverse"
+	if runRev {
+		c.snap.Phase = "reverse"
+	} else {
+		c.snap.Phase = "direct"
+	}
 	c.snap.Percent = 5
 	c.broadcastLocked()
 	c.mu.Unlock()
 
-	// Phase A — Reverse Logic: Iran hosts ephemeral probe server, Kharej dials Iran.
-	revBase, berr := findFreeBasePort(c.cfg.BindAddr, 16)
-	if berr != nil {
-		c.fail("no free port block for reverse probe server: " + berr.Error())
-		return
-	}
-	revSrv, err := StartServer(ServerConfig{
-		BindAddr:  c.cfg.BindAddr,
-		BasePort:  revBase,
-		WSSPort:   revBase + 1,
-		AsymPort:  revBase + 2,
-		ObfsPort:  revBase + 3,
-		EnableDNS: true,
-	})
-	if err != nil {
-		c.fail("failed to start reverse probe server: " + err.Error())
-		return
-	}
-	revPorts := revSrv.ProtocolPorts()
-	if p := revSrv.ObfsPort(); p > 0 {
-		revPorts["udp-obfs"] = p
-	}
-	if p := revSrv.AsymPort(); p > 0 && revSrv.AsymReady() {
-		revPorts["asymmetric-quic"] = p
-	} else {
-		delete(revPorts, "asymmetric-quic")
-	}
-	c.snap.Depth = c.cfg.Depth
-	c.snap.DirectionScope = c.cfg.DirectionScope
-	c.snap.StartedAt = time.Now().UTC()
-	runRev := c.cfg.DirectionScope == "both" || c.cfg.DirectionScope == "reverse"
-	runDir := c.cfg.DirectionScope == "both" || c.cfg.DirectionScope == "direct"
-	if !runRev {
-		c.snap.ReverseRows = nil
-	}
-	if !runDir {
-		c.snap.DirectRows = nil
-	}
-
 	if runRev {
+		// Phase A — Reverse Logic: Iran hosts ephemeral probe server, Kharej dials Iran.
+		revBase, berr := findFreeBasePort(c.cfg.BindAddr, 16)
+		if berr != nil {
+			c.fail("no free port block for reverse probe server: " + berr.Error())
+			return
+		}
+		revSrv, err := StartServer(ServerConfig{
+			BindAddr:  c.cfg.BindAddr,
+			BasePort:  revBase,
+			WSSPort:   revBase + 1,
+			AsymPort:  revBase + 2,
+			ObfsPort:  revBase + 3,
+			EnableDNS: true,
+		})
+		if err != nil {
+			c.fail("failed to start reverse probe server: " + err.Error())
+			return
+		}
+		revPorts := revSrv.ProtocolPorts()
+		if p := revSrv.ObfsPort(); p > 0 {
+			revPorts["udp-obfs"] = p
+		}
+		if p := revSrv.AsymPort(); p > 0 && revSrv.AsymReady() {
+			revPorts["asymmetric-quic"] = p
+		} else {
+			delete(revPorts, "asymmetric-quic")
+		}
 		c.peerMu.Lock()
 		_ = enc.Encode(coordWireMsg{
 			Type:           "run_reverse",
@@ -488,8 +510,8 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 				return
 			}
 		}
+		revSrv.Close()
 	}
-	revSrv.Close()
 	if c.ctx.Err() != nil {
 		return
 	}
@@ -538,6 +560,9 @@ func (c *Coordinator) handlePeer(conn net.Conn) {
 		})
 	}
 
+	if c.ctx.Err() != nil {
+		return
+	}
 	// Broadcast final Done snapshot BEFORE sending stop so Kharej always sees Done=true.
 	c.mu.Lock()
 	c.snap.Phase = "done"
@@ -607,7 +632,11 @@ func (c *Coordinator) updateRow(row CoordRow, mtu int) {
 }
 
 func (c *Coordinator) fail(msg string) {
+	if c.ctx.Err() != nil {
+		return
+	}
 	c.mu.Lock()
+	c.snap.Best = CoordBestSummary{}
 	c.snap.Phase = "error"
 	c.snap.Done = true
 	c.snap.Error = msg
@@ -666,6 +695,7 @@ func runProbeList(ctx context.Context, direction, host string, basePort int, pro
 			PayloadBytes:  payloadCap,
 			SpeedDuration: speedDur,
 			skipMTU:       true,
+			echoOnly:      speedDur <= 0,
 		}
 		row := probeProtocolReal(ctx, direction, proto, cfg)
 		mtu := 0
@@ -698,24 +728,41 @@ func probeProtocolReal(ctx context.Context, direction, proto string, cfg RunConf
 		row.Detail = "no probe result returned"
 		return row
 	}
-	res := rep.Results[0]
+	return measuredRow(row, rep.Results[0], cfg.echoOnly)
+}
+
+func measuredRow(row CoordRow, res ProtocolResult, echoOnly bool) CoordRow {
 	row.RTTMs = res.AvgRTTMs
 	row.JitterMs = res.JitterMs
 	row.LossPct = res.LossPct
 	row.UpMbps = res.Upload.Mbps
 	row.DownMbps = res.Download.Mbps
 	row.Score = int(res.Score)
-	if row.Score == 0 && res.Status != StatusBlocked && row.LossPct < 100 {
+	if echoOnly && (res.Status == StatusPass || res.Status == StatusLossy || res.Status == StatusUnstable) && row.LossPct < 100 {
 		row.Score = scoreFromMetrics(row.RTTMs, row.JitterMs, row.LossPct)
 	}
 	row.Detail = res.Error
-	speedTimedOut := cfg.SpeedDuration > 0 && (row.UpMbps <= 0 && row.DownMbps <= 0)
+	incomplete := !echoOnly && (res.Upload.Status != DirectionPass || res.Download.Status != DirectionPass || row.UpMbps <= 0 || row.DownMbps <= 0)
+	if echoOnly && (res.Status == StatusPass || res.Status == StatusLossy) {
+		row.Detail = "Echo only"
+	}
+	if incomplete && (res.Status == StatusPass || res.Status == StatusLossy || res.Status == StatusUnstable) {
+		if row.Detail == "" {
+			row.Detail = fmt.Sprintf("Incomplete speed test: upload %s, download %s", res.Upload.Status, res.Download.Status)
+		}
+	}
 	switch res.Status {
 	case StatusSkipped:
 		row.Status = "SKIPPED"
 		row.Score = 0
-	case StatusBlocked, StatusCancelled:
-		if row.LossPct < 50 && row.RTTMs > 0 && speedTimedOut {
+	case StatusCancelled:
+		row.Status = "UNSTABLE"
+		row.Score = 0
+		if row.Detail == "" {
+			row.Detail = "Test cancelled or timed out"
+		}
+	case StatusBlocked:
+		if row.LossPct < 50 && row.RTTMs > 0 && incomplete {
 			row.Status = "UNSTABLE"
 			if row.Detail == "" {
 				row.Detail = "ping ok, speed timeout"
@@ -729,14 +776,14 @@ func probeProtocolReal(ctx context.Context, direction, proto string, cfg RunConf
 		}
 	case StatusUnstable, StatusLossy:
 		row.Status = "UNSTABLE"
-		if row.Detail == "" && speedTimedOut {
+		if row.Detail == "" && incomplete {
 			row.Detail = "ping ok, speed timeout"
 		}
 	default:
 		if row.LossPct >= 99.9 {
 			row.Status = "DOWN"
 			row.Score = 0
-		} else if speedTimedOut {
+		} else if incomplete {
 			row.Status = "UNSTABLE"
 			if row.Detail == "" {
 				row.Detail = "ping ok, speed timeout"
@@ -748,7 +795,7 @@ func probeProtocolReal(ctx context.Context, direction, proto string, cfg RunConf
 		}
 	}
 	// Hard invariant: DOWN or SKIPPED rows can never display a non-zero score.
-	if row.Status == "DOWN" || row.Status == "SKIPPED" {
+	if row.Status == "DOWN" || row.Status == "SKIPPED" || incomplete {
 		row.Score = 0
 	}
 	return row
@@ -805,12 +852,23 @@ func scoreFromMetrics(rttMs, jitterMs, lossPct float64) int {
 	return int(score)
 }
 
+// Winner returns the preferred row for the measured direction.
+func (b CoordBestSummary) Winner() *CoordRow {
+	if b.RecommendedDirection == "direct" {
+		return b.BestDirect
+	}
+	if b.BestReverse != nil {
+		return b.BestReverse
+	}
+	return b.BestDirect
+}
+
 func computeBestSummary(rev, dir []CoordRow, mtu, mss int) CoordBestSummary {
 	pick := func(rows []CoordRow) *CoordRow {
 		var best *CoordRow
 		for i := range rows {
 			r := rows[i]
-			if r.Status != "OK" && r.Status != "UNSTABLE" {
+			if r.Score <= 0 || (r.Status != "OK" && r.Status != "UNSTABLE") {
 				continue
 			}
 			if best == nil || (r.Status == "OK" && best.Status != "OK") || (r.Status == best.Status && r.Score > best.Score) {
@@ -822,19 +880,30 @@ func computeBestSummary(rev, dir []CoordRow, mtu, mss int) CoordBestSummary {
 	}
 	bRev := pick(rev)
 	bDir := pick(dir)
-	preset := "balance"
-	if bRev != nil && bRev.LossPct > 5 {
-		preset = "aggressive"
-	} else if bRev != nil && bRev.RTTMs < 60 && bRev.LossPct == 0 {
-		preset = "turbo"
+	winner := bRev
+	direction, preset := "", ""
+	if winner != nil {
+		direction = "reverse"
+	}
+	if bDir != nil && (winner == nil || (bDir.Status == "OK" && winner.Status != "OK") || (bDir.Status == winner.Status && bDir.Score > winner.Score)) {
+		winner, direction = bDir, "direct"
+	}
+	if winner != nil {
+		preset = "balance"
+		if winner.LossPct > 5 {
+			preset = "aggressive"
+		} else if winner.Status == "OK" && winner.RTTMs < 60 && winner.LossPct == 0 {
+			preset = "turbo"
+		}
 	}
 	return CoordBestSummary{
-		BestReverse:       bRev,
-		BestDirect:        bDir,
-		RecommendedPreset: preset,
-		PathMTU:           mtu,
-		TCPMSSClamp:       mss,
-		HeartbeatSec:      3,
+		BestReverse:          bRev,
+		BestDirect:           bDir,
+		RecommendedPreset:    preset,
+		RecommendedDirection: direction,
+		PathMTU:              mtu,
+		TCPMSSClamp:          mss,
+		HeartbeatSec:         3,
 	}
 }
 
@@ -868,23 +937,7 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 	if strings.TrimSpace(localBind) == "" {
 		localBind = "0.0.0.0"
 	}
-	tlsCfg := &tls.Config{
-		InsecureSkipVerify: true, // Strictly verified by SHA-256 cert pin when provided.
-		MinVersion:         tls.VersionTLS13,
-	}
-	if pin != "" {
-		tlsCfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return errors.New("coordinator certificate missing")
-			}
-			sum := sha256.Sum256(rawCerts[0])
-			got := hex.EncodeToString(sum[:])
-			if subtle.ConstantTimeCompare([]byte(got), []byte(pin)) != 1 {
-				return errors.New("coordinator TLS certificate pin mismatch")
-			}
-			return nil
-		}
-	}
+	tlsCfg := coordinatorClientTLS(pin)
 	d := tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: 10 * time.Second},
 		Config:    tlsCfg,
@@ -893,7 +946,15 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 	if err != nil {
 		return CoordSnapshot{}, fmt.Errorf("connect to coordinator %s:%d: %w", host, port, err)
 	}
-	defer conn.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	interrupt := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer func() {
+		cancel()
+		interrupt()
+		_ = conn.Close()
+		workers.Wait()
+	}()
 
 	var encMu sync.Mutex
 	enc := json.NewEncoder(conn)
@@ -919,6 +980,9 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 	for ctx.Err() == nil {
 		raw, rerr := br.ReadBytes('\n')
 		if rerr != nil {
+			if ctx.Err() != nil {
+				return last, ctx.Err()
+			}
 			if last.Done {
 				return last, nil
 			}
@@ -955,7 +1019,9 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 			if msg.Depth == "" && speed == 0 {
 				speed = 3 * time.Second
 			}
+			workers.Add(1)
 			go func(base int, ports map[string]int, list []string, ptok string, np int, sd time.Duration) {
+				defer workers.Done()
 				runProbeList(ctx, "reverse", host, base, list, ports, ptok, np, sd, 5*time.Second, func(row CoordRow, mtu int) {
 					_ = sendMsg(coordWireMsg{Type: "row", Row: &row, MTU: mtu})
 				})
@@ -1002,4 +1068,25 @@ func JoinCoordinator(ctx context.Context, code, localBind string, onUpdate func(
 		}
 	}
 	return last, ctx.Err()
+}
+
+func coordinatorClientTLS(pin string) *tls.Config {
+	tlsCfg := &tls.Config{
+		InsecureSkipVerify: true, // Strictly verified by SHA-256 cert pin when provided.
+		MinVersion:         tls.VersionTLS13,
+	}
+	if pin != "" {
+		tlsCfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			if len(rawCerts) == 0 {
+				return errors.New("coordinator certificate missing")
+			}
+			sum := sha256.Sum256(rawCerts[0])
+			got := hex.EncodeToString(sum[:])
+			if subtle.ConstantTimeCompare([]byte(got), []byte(pin)) != 1 {
+				return errors.New("coordinator TLS certificate pin mismatch")
+			}
+			return nil
+		}
+	}
+	return tlsCfg
 }

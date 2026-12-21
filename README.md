@@ -104,6 +104,12 @@ The local proxy also supports HTTP CONNECT and optional credentials. Linux link 
 
 See [setup links, quota controls, backend pools and diagnostics](docs/TUNNELS.md) for configuration examples and limits. These features require a build from this branch on the participating nodes.
 
+## Reading connection test results
+
+In the two-node Connection Test, **Quick** measures echo stability, latency and loss. It skips throughput transfers. **Standard** and **Deep** also measure upload and download. The average includes slow starts and stalls during the transfer. The peak is a separate measurement.
+
+Direct and Reverse are ranked separately. A healthy result takes precedence over an unstable result, followed by the higher score. An incomplete speed result cannot win. If no eligible result remains, there is no recommended preset. Quick scores describe echo quality only.
+
 ## Recovering an incomplete pairing
 
 If both nodes already trust each other but one profile shows `pending_peer`, compare the remote node's `rd status` with the local `rd peers list`. Confirm the entire fingerprint and node ID. On the pending node, open **Manage → Tunnels → select the profile → Repair pairing** or run

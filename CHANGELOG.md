@@ -4,6 +4,9 @@ All notable changes to Raah-Daro are documented in this file.
 
 ## Unreleased
 
+- Coordinator Quick runs echo checks without throughput transfers. Standard and Deep report the average over the entire measured transfer. Partial speed tests show a reason and cannot win a recommendation.
+- The coordinator now selects a direction and preset together. The menu and web panel use the same winner. Cancelling closes pending control connections and discards late updates from previous runs.
+
 - Repair an existing pending profile from the tunnel menu or `rd link repair` using a verified, already paired identity. Duplicate imports are rejected before the exchange. Existing revoked or conflicting peer records block the operation.
 - The root installer coordinates updates and rollbacks across active daemon, panel and bot units using the installed binary. It checks process stability and restores the previous binary if a restart or health check fails.
 

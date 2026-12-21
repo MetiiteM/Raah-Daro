@@ -15,6 +15,8 @@ import (
 )
 
 type coordState struct {
+	ops        sync.Mutex
+	generation uint64
 	mu         sync.RWMutex
 	coord      *linktest.Coordinator
 	joinCancel context.CancelFunc
@@ -22,8 +24,12 @@ type coordState struct {
 	subs       map[chan linktest.CoordSnapshot]struct{}
 }
 
-func (c *coordState) setSnapshot(s linktest.CoordSnapshot) {
+func (c *coordState) setSnapshot(generation uint64, s linktest.CoordSnapshot) {
 	c.mu.Lock()
+	if generation != c.generation {
+		c.mu.Unlock()
+		return
+	}
 	cp := s
 	c.last = &cp
 	for ch := range c.subs {
@@ -80,7 +86,12 @@ func (s *Server) coordinatorStart(_ context.Context, w http.ResponseWriter, r *h
 			return nil, http.StatusBadRequest, errors.New("invalid coordinator start JSON")
 		}
 	}
+	s.coord.ops.Lock()
+	defer s.coord.ops.Unlock()
 	s.coord.mu.Lock()
+	s.coord.generation++
+	generation := s.coord.generation
+	s.coord.last = nil
 	if s.coord.coord != nil {
 		s.coord.coord.Stop()
 		s.coord.coord = nil
@@ -117,7 +128,7 @@ func (s *Server) coordinatorStart(_ context.Context, w http.ResponseWriter, r *h
 		ch, unsub := coord.Subscribe()
 		defer unsub()
 		for ev := range ch {
-			s.coord.setSnapshot(ev)
+			s.coord.setSnapshot(generation, ev)
 			if ev.Done {
 				return
 			}
@@ -128,7 +139,11 @@ func (s *Server) coordinatorStart(_ context.Context, w http.ResponseWriter, r *h
 }
 
 func (s *Server) coordinatorStop(_ context.Context, _ http.ResponseWriter, _ *http.Request) (any, int, error) {
+	s.coord.ops.Lock()
+	defer s.coord.ops.Unlock()
 	s.coord.mu.Lock()
+	s.coord.generation++
+	generation := s.coord.generation
 	coord := s.coord.coord
 	s.coord.coord = nil
 	cancel := s.coord.joinCancel
@@ -140,6 +155,9 @@ func (s *Server) coordinatorStop(_ context.Context, _ http.ResponseWriter, _ *ht
 	}
 	if coord != nil {
 		coord.Stop()
+	}
+	if coord != nil || cancel != nil {
+		s.coord.setSnapshot(generation, linktest.CoordSnapshot{Phase: "cancelled", Done: true, UpdatedAt: time.Now().UTC()})
 	}
 	return map[string]any{"stopped": true}, http.StatusOK, nil
 }
@@ -199,7 +217,12 @@ func (s *Server) coordinatorJoin(_ context.Context, w http.ResponseWriter, r *ht
 		return nil, http.StatusBadRequest, err
 	}
 
+	s.coord.ops.Lock()
+	defer s.coord.ops.Unlock()
 	s.coord.mu.Lock()
+	s.coord.generation++
+	generation := s.coord.generation
+	s.coord.last = nil
 	if s.coord.coord != nil {
 		s.coord.coord.Stop()
 		s.coord.coord = nil
@@ -218,10 +241,10 @@ func (s *Server) coordinatorJoin(_ context.Context, w http.ResponseWriter, r *ht
 
 	go func() {
 		_, err := linktest.JoinCoordinator(jCtx, code, bind, func(ev linktest.CoordSnapshot) {
-			s.coord.setSnapshot(ev)
+			s.coord.setSnapshot(generation, ev)
 		})
 		if err != nil {
-			s.coord.setSnapshot(linktest.CoordSnapshot{
+			s.coord.setSnapshot(generation, linktest.CoordSnapshot{
 				Code:      code,
 				Phase:     "error",
 				Done:      true,

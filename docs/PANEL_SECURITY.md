@@ -4,9 +4,15 @@ Open **Settings → Access & Security**. Tunnel control permissions and account 
 
 ## Password and sign-in
 
-The password form requires the current password when one exists. Enter the new password twice. A successful change rotates the session key, signs out other browser sessions and renews the current one. This page does not enumerate individual sessions.
+The password form requires the current password when one exists. Enter the new password twice. A successful change rotates the session key, signs out other browser sessions and renews the current one.
 
 When token login is enabled alongside password login, select **Token** on the login form. If the panel requires a second factor, enter the authenticator code or explicitly switch to **Recovery code**.
+
+## Browser sessions
+
+Open **Sessions** to review sign-in time, last request and expiry. Browser and OS labels come from the browser and may be inaccurate. Background refresh also counts as activity. Use **Refresh** for a new snapshot. Revoke another session to reject its next authenticated request, or use **Logout** for this browser. Open event streams recheck access on updates and heartbeats. API tokens are managed separately.
+
+After upgrading, sign in again once. Each panel process tracks up to 64 sessions, evicting the least recently active at capacity. With a persistent data directory and stable session key, sessions survive restarts. The panel stores hashed identifiers, device labels and timestamps in `panel-sessions.json`. Keep this file private and writable by the panel. Login and revocation save changes immediately. Activity timestamps are checkpointed on requests at most every five minutes between changes. Missing or invalid state requires a new login.
 
 ## Two-factor authentication
 

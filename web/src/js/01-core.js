@@ -233,7 +233,7 @@ async function api(path, opts) {
   let data = null;
   try { data = await res.json(); } catch (_) { data = null; }
   if (!res.ok) {
-    if (res.status===401 && path==="/api/v1/status") location.reload();
+    if (res.status===401 && ["/api/v1/status","/api/v1/panel/settings","/api/v1/auth/sessions"].includes(path)) location.reload();
     if (mutation && res.status === 405) refreshPermissions();
     throw new Error((data && data.error) || ("HTTP " + res.status));
   }

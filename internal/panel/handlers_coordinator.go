@@ -263,13 +263,19 @@ func (s *Server) handleCoordinatorStream(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !s.requireAuth(w, r) {
+	authenticated, method, _ := s.authenticateRequest(r)
+	if !authenticated {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
+	}
+	id := cookieID(r)
+	active := func() bool {
+		return method != "session" || s.sessions.touch(id)
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -290,7 +296,7 @@ func (s *Server) handleCoordinatorStream(w http.ResponseWriter, r *http.Request)
 		case <-r.Context().Done():
 			return
 		case snap, open := <-ch:
-			if !open {
+			if !open || !active() {
 				return
 			}
 			b, err := json.Marshal(snap)
@@ -300,6 +306,9 @@ func (s *Server) handleCoordinatorStream(w http.ResponseWriter, r *http.Request)
 			fmt.Fprintf(w, "data: %s\n\n", b)
 			flusher.Flush()
 		case <-keepalive.C:
+			if !active() {
+				return
+			}
 			fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
 		}

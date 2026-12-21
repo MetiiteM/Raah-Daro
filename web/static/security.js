@@ -165,6 +165,24 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
       })(field(t("username"),username),s.has_password&&field(fa("رمز فعلی","Current password"),old),
          field(fa("رمز جدید","New password"),next),field(fa("تکرار رمز","Repeat password"),repeat)),back()));
   }
+  const title=fa("نشست‌ها","Sessions");
+  async function sessions() {
+    const data=await api("/api/v1/auth/sessions");
+    const date=v=>new Date(v).toLocaleString(document.documentElement.lang);
+    display(buttons(button(fa("بازگشت","Back"),refresh),button(t("refresh"),sessions)),
+      ...data.sessions.map(s=>{
+        const name=s.device+" · "+s.id.slice(0,6);
+        return section(name,
+          note(fa("ورود ","Signed in ")+date(s.created)),
+          note(fa("آخرین درخواست ","Last request ")+date(s.last_seen)),
+          note(fa("انقضا ","Expires ")+date(s.expires)),
+          s.id===data.current?h("strong",{class:"pill pill-emerald",text:fa("همین نشست","Current")}):
+          button(fa("قطع نشست","Sign out"),()=>confirm(title,name,async()=>{
+            await post("auth/sessions",{id:s.id});
+            await sessions();
+          }),"danger"));
+      }));
+  }
   async function refresh() {
     const s=await api("/api/v1/panel/settings");
     if(!box.isConnected) return;
@@ -178,6 +196,7 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
       h("bdi",{text:s.username||"—"}),
       note([s.domain||s.effective_addr||s.listen_addr,"TLS "+s.tls_mode,s.base_path].filter(Boolean).join(" · ")),
       editable?button(t("password"),()=>credentials(s)):note(fa("ذخیرهٔ تنظیمات در دسترس نیست.","Settings storage is unavailable.")));
+    if(ready||keys.length||s.totp_enabled) identity.append(button(title,sessions));
     const second=section(fa("ورود دومرحله‌ای","Two-factor authentication"),
       h("span",{class:"pill "+(s.totp_enabled?"pill-emerald":"pill-amber"),style:"justify-self:start",text:s.totp_enabled?fa("فعال","Enabled"):fa("غیرفعال","Disabled")}),
       s.totp_enabled&&note(recovery+" · "+s.recovery_codes_remaining),

@@ -290,6 +290,10 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusForbidden, err.Error())
 		return
 	}
+	if err := s.sessions.revoke(cookieID(r)); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "cannot save logout")
+		return
+	}
 	s.clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": false,
@@ -516,9 +520,16 @@ func (s *Server) handlePanelCredentials(w http.ResponseWriter, r *http.Request) 
 	s.username = newUser
 	s.passwordHash = newPassHash
 	s.sessionKey = nextSessKey
+	s.sessions.mu.Lock()
+	s.sessions.scope = sessionID(string(nextSessKey))
+	s.sessions.entries = nil
+	s.sessions.mu.Unlock()
 	s.stateMu.Unlock()
 
-	_ = s.setSessionCookie(w, r, newUser, false)
+	if err := s.setSessionCookie(w, r, newUser, false); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "credentials saved, please sign in again")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"saved":       true,
 		"username":    newUser,

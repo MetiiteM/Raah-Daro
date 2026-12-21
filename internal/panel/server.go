@@ -209,6 +209,7 @@ type Server struct {
 	recoveryHashes []string
 	passkeys       []PanelPasskey
 	sessionKey     []byte
+	sessions       sessionRegistry
 
 	activeCert atomic.Pointer[tls.Certificate]
 
@@ -405,6 +406,7 @@ func NewServer(cfg Config) (*Server, error) {
 		s.activeCert.Store(cert)
 	}
 
+	s.sessions.init(cfg.DataDir, sessionKey)
 	s.mux = s.buildMux()
 	s.httpSrv = s.newHTTPServer()
 	return s, nil
@@ -444,6 +446,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/auth/status", s.handleAuthStatus)
 	mux.HandleFunc("/api/v1/auth/login", s.handleAuthLogin)
 	mux.HandleFunc("/api/v1/auth/logout", s.handleAuthLogout)
+	mux.HandleFunc("/api/v1/auth/sessions", s.handleSessions)
 	mux.HandleFunc("/api/v1/auth/passkey/login/options", s.handlePasskeyLoginOptions)
 	mux.HandleFunc("/api/v1/auth/passkey/login/finish", s.handlePasskeyLoginFinish)
 
@@ -1028,7 +1031,7 @@ func (s *Server) authenticateRequest(r *http.Request) (ok bool, method string, u
 
 	// 1. Check signed HttpOnly browser session cookie first (already validated 2FA/Passkey at login time)
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-		if u, valid := verifySessionToken(c.Value, sessKey, cfgUser, passHash); valid {
+		if u, valid := verifySessionToken(c.Value, sessKey, cfgUser, passHash); valid && s.sessions.touch(sessionID(c.Value)) {
 			return true, "session", u
 		}
 	}
@@ -1173,17 +1176,20 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, user s
 		ttl = longSessionTTL
 	}
 	s.stateMu.RLock()
+	defer s.stateMu.RUnlock()
 	key := s.sessionKey
 	passHash := s.passwordHash
 	bp := s.basePath
 	isTLS := s.tlsMode != TLSModeOff
-	s.stateMu.RUnlock()
 
 	if bp == "" {
 		bp = "/"
 	}
 	tok, exp, err := signSessionToken(key, user, passHash, ttl)
 	if err != nil {
+		return err
+	}
+	if err := s.sessions.add(r, tok, exp); err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{

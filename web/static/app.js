@@ -17,7 +17,7 @@ nav_settings: "تنظیمات",
 offline: "آفلاین",
 access_pending: "بررسی دسترسی…",
 access_unknown: "دسترسی نامشخص",
-access_read: "فقط خواندنی",
+access_read: "تونل‌ها فقط خواندنی",
 access_write: "امکان تغییر",
 online: "آنلاین",
 quick_actions: "دسترسی سریع",
@@ -73,7 +73,7 @@ nav_settings: "Settings",
 offline: "Offline",
 access_pending: "Checking access…",
 access_unknown: "Access unknown",
-access_read: "Read-only",
+access_read: "Read-only tunnels",
 access_write: "Can edit",
 online: "Online",
 quick_actions: "Quick Actions",
@@ -210,7 +210,7 @@ return base + String(path || "").replace(/^\//, "");
 async function api(path, opts) {
 const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
 const mutation = /^\/api\/v1\/tunnels\/(?:[^/]+\/)?link(?:\?|$)/.test(path) ||
-(!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !path.startsWith("/api/v1/auth/"));
+(!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !/^\/api\/v1\/(auth\/|panel\/(credentials$|totp\/|recovery\/|passkeys\/))/.test(path));
 if (mutation && state.access !== "access_write") throw new Error(t(state.access));
 if (o.body && typeof o.body === "object") {
 o.headers["Content-Type"] = "application/json";
@@ -220,6 +220,7 @@ const res = await fetch(apiURL(path), o);
 let data = null;
 try { data = await res.json(); } catch (_) { data = null; }
 if (!res.ok) {
+if (res.status===401 && path==="/api/v1/status") location.reload();
 if (mutation && res.status === 405) refreshPermissions();
 throw new Error((data && data.error) || ("HTTP " + res.status));
 }
@@ -687,16 +688,8 @@ h("div",{class:"btn-row"},toggle("enable"),toggle("disable","danger")));
 return;
 }
 if (state.subtab === "access") {
-try {
-const s = await api("/api/v1/settings");
-const p = s.panel || {};
-const c = s.config || {};
-box.append(h("div", { class: "form-stack ltr-val" },
-h("div", { class: "muted", text: "Listen: " + (c.listen_addr || "—") + " · BasePath: " + (p.base_path || "/") }),
-h("div", { class: "muted", text: "Domain: " + (c.domain || "—") + " · TLS: " + (p.tls_mode || "off") }),
-h("div", { class: "muted", text: "2FA TOTP: " + Boolean(p.totp_enabled) + " · Passkeys: " + (p.passkeys_count || 0) })
-));
-} catch (e) { box.append(h("div", { class: "form-err", text: e.message })); }
+try { await securityPanel(box); }
+catch(e) { box.textContent=e.message; }
 return;
 }
 let capRow = h("div", { class: "muted", text: "Checking CAP_NET_RAW…" });
@@ -749,6 +742,7 @@ if (view === "monitor") monitor();
 if (view === "dashboard") renderDashboard();
 if (view === "tunnels") renderTunnels();
 if (view === "test") connectCoordSSE();
+if (view !== "settings") clear($("settings-body"));
 if (view === "settings") {
 document.querySelectorAll(".subtab").forEach(b => b.classList.toggle("active", b.dataset.subtab === state.subtab));
 renderSettings();
@@ -781,7 +775,12 @@ paintStatus();
 if (state.view === "dashboard") renderDashboard(true);
 if (state.view === "tunnels") renderTunnels();
 }
+async function securityPanel(box,auth) {
+const mod=await import("./security.js");
+mod.security({api,fa,h,t,field,action,showApp},box,auth);
+}
 function showApp() {
+$("login-form").reset();
 $("auth-gate").classList.add("hidden");
 $("app-shell").classList.remove("hidden");
 refreshPermissions();
@@ -830,22 +829,24 @@ if (state.view === "settings") renderSettings();
 if (state.view === "monitor") monitor();
 });
 $("logout-btn").addEventListener("click", async () => {
-await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
-showLogin();
+try {
+await api("/api/v1/auth/logout",{method:"POST"});
+location.reload();
+} catch(e) { toast(e.message,"err"); }
 });
 $("login-form").addEventListener("submit", async (ev) => {
 ev.preventDefault();
 $("login-error").classList.add("hidden");
 try {
-await api("/api/v1/auth/login", {
+const result=await api("/api/v1/auth/login", {
 method: "POST",
 body: {
 username: $("login-user").value.trim(),
-password: $("login-pass").value,
-totp_code: $("login-totp").value.trim()
+[$("login-pass").name||"password"]: $("login-pass").value,
+[$("login-totp").name||"totp_code"]: $("login-totp").value.trim()
 }
 });
-showApp();
+if(result?.authenticated) showApp();
 } catch (e) {
 $("login-error").textContent = e.message;
 $("login-error").classList.remove("hidden");
@@ -891,8 +892,11 @@ applyLang();
 bindEvents();
 try {
 const auth = await api("/api/v1/auth/status");
-if (!auth || (auth.auth_required && !auth.authenticated)) showLogin();
-else showApp();
+if (auth?.authenticated) showApp();
+else {
+showLogin();
+if(auth) await securityPanel(null,auth);
+}
 } catch (_) {
 showLogin();
 }

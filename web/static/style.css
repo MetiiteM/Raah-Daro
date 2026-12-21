@@ -117,3 +117,5 @@ tr:last-child td{border-bottom:none}
 #monitor .split-grid{grid-template-columns:1fr 1fr}
 #monitor .diff-row strong{margin:0}
 #monitor .pill{margin-inline-start:auto}
+.field[hidden],form[hidden]{display:none!important}
+#settings-body .form-stack{min-width:0;overflow-wrap:anywhere}

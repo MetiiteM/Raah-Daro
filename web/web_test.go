@@ -116,6 +116,22 @@ func TestNoLegacyOrExternalCDNInStatic(t *testing.T) {
 	}
 }
 
+func TestAccountModule(t *testing.T) {
+	// The optional module is fetched on login or when opening account settings.
+	script, err := os.ReadFile(filepath.Join("static", "security.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(script) > 12*1024 {
+		t.Errorf("account module exceeds 12 KiB: %d bytes", len(script))
+	}
+	for _, forbidden := range []string{"innerHTML", "localStorage", "sessionStorage", "console.log", "https://"} {
+		if strings.Contains(string(script), forbidden) {
+			t.Errorf("unexpected %q in account module", forbidden)
+		}
+	}
+}
+
 func minifyJSSafeForTest(src string) string {
 	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
 	var out strings.Builder

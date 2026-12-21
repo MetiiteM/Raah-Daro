@@ -29,6 +29,7 @@ function switchView(view) {
   if (view === "dashboard") renderDashboard();
   if (view === "tunnels") renderTunnels();
   if (view === "test") connectCoordSSE();
+  if (view !== "settings") clear($("settings-body"));
   if (view === "settings") {
     document.querySelectorAll(".subtab").forEach(b => b.classList.toggle("active", b.dataset.subtab === state.subtab));
     renderSettings();
@@ -65,7 +66,13 @@ async function loadAll() {
   if (state.view === "tunnels") renderTunnels();
 }
 
+async function securityPanel(box,auth) {
+  const mod=await import("./security.js");
+  mod.security({api,fa,h,t,field,action,showApp},box,auth);
+}
+
 function showApp() {
+  $("login-form").reset();
   $("auth-gate").classList.add("hidden");
   $("app-shell").classList.remove("hidden");
   refreshPermissions();
@@ -116,22 +123,24 @@ function bindEvents() {
     if (state.view === "monitor") monitor();
   });
   $("logout-btn").addEventListener("click", async () => {
-    await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
-    showLogin();
+    try {
+      await api("/api/v1/auth/logout",{method:"POST"});
+      location.reload();
+    } catch(e) { toast(e.message,"err"); }
   });
   $("login-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     $("login-error").classList.add("hidden");
     try {
-      await api("/api/v1/auth/login", {
+      const result=await api("/api/v1/auth/login", {
         method: "POST",
         body: {
           username: $("login-user").value.trim(),
-          password: $("login-pass").value,
-          totp_code: $("login-totp").value.trim()
+          [$("login-pass").name||"password"]: $("login-pass").value,
+          [$("login-totp").name||"totp_code"]: $("login-totp").value.trim()
         }
       });
-      showApp();
+      if(result?.authenticated) showApp();
     } catch (e) {
       $("login-error").textContent = e.message;
       $("login-error").classList.remove("hidden");
@@ -178,8 +187,11 @@ async function boot() {
   bindEvents();
   try {
     const auth = await api("/api/v1/auth/status");
-    if (!auth || (auth.auth_required && !auth.authenticated)) showLogin();
-    else showApp();
+    if (auth?.authenticated) showApp();
+    else {
+      showLogin();
+      if(auth) await securityPanel(null,auth);
+    }
   } catch (_) {
     showLogin();
   }

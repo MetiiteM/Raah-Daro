@@ -428,16 +428,8 @@ async function renderSettings() {
     return;
   }
   if (state.subtab === "access") {
-    try {
-      const s = await api("/api/v1/settings");
-      const p = s.panel || {};
-      const c = s.config || {};
-      box.append(h("div", { class: "form-stack ltr-val" },
-        h("div", { class: "muted", text: "Listen: " + (c.listen_addr || "—") + " · BasePath: " + (p.base_path || "/") }),
-        h("div", { class: "muted", text: "Domain: " + (c.domain || "—") + " · TLS: " + (p.tls_mode || "off") }),
-        h("div", { class: "muted", text: "2FA TOTP: " + Boolean(p.totp_enabled) + " · Passkeys: " + (p.passkeys_count || 0) })
-      ));
-    } catch (e) { box.append(h("div", { class: "form-err", text: e.message })); }
+    try { await securityPanel(box); }
+    catch(e) { box.textContent=e.message; }
     return;
   }
   let capRow = h("div", { class: "muted", text: "Checking CAP_NET_RAW…" });

@@ -15,7 +15,7 @@ const I18N = {
     offline: "آفلاین",
     access_pending: "بررسی دسترسی…",
     access_unknown: "دسترسی نامشخص",
-    access_read: "فقط خواندنی",
+    access_read: "تونل‌ها فقط خواندنی",
     access_write: "امکان تغییر",
     online: "آنلاین",
     quick_actions: "دسترسی سریع",
@@ -71,7 +71,7 @@ const I18N = {
     offline: "Offline",
     access_pending: "Checking access…",
     access_unknown: "Access unknown",
-    access_read: "Read-only",
+    access_read: "Read-only tunnels",
     access_write: "Can edit",
     online: "Online",
     quick_actions: "Quick Actions",
@@ -223,7 +223,7 @@ async function api(path, opts) {
   const o = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
   // Exporting a setup link can issue a one-time pairing code even on GET.
   const mutation = /^\/api\/v1\/tunnels\/(?:[^/]+\/)?link(?:\?|$)/.test(path) ||
-    (!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !path.startsWith("/api/v1/auth/"));
+    (!["GET", "HEAD"].includes((o.method || "GET").toUpperCase()) && !/^\/api\/v1\/(auth\/|panel\/(credentials$|totp\/|recovery\/|passkeys\/))/.test(path));
   if (mutation && state.access !== "access_write") throw new Error(t(state.access));
   if (o.body && typeof o.body === "object") {
     o.headers["Content-Type"] = "application/json";
@@ -233,6 +233,7 @@ async function api(path, opts) {
   let data = null;
   try { data = await res.json(); } catch (_) { data = null; }
   if (!res.ok) {
+    if (res.status===401 && path==="/api/v1/status") location.reload();
     if (mutation && res.status === 405) refreshPermissions();
     throw new Error((data && data.error) || ("HTTP " + res.status));
   }

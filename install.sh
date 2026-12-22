@@ -326,7 +326,10 @@ case $action in
     if [[ -n $setup_link ]]; then
       runuser -u raah-daro -- "$bin" link apply --dir "$data" "$setup_link"
     fi
-    echo "Installed. Run rd to configure the node. Check the installed version with rd version."
+    echo "Installed. Run rd to configure the node. Check readiness with rd health."
+    if "$bin" rollout supported >/dev/null 2>&1; then
+      "$bin" health || echo "Complete node setup and start the daemon, then repeat rd health."
+    fi
     if [[ -t 0 && -t 1 && -z $no_menu ]]; then
       rm -rf -- "$tmp"
       exec 9<&-
@@ -343,11 +346,13 @@ case $action in
     if [[ $action == disable-graceful ]]; then
       [[ -f $drop && ! -L $drop ]] && grep -Fxq '# Raah-Daro rollout' "$drop" || die "No managed override"
       rm -- "$drop"
+      rm -f -- "$gate"
       systemctl daemon-reload
       echo "Regular service restored. Review the original profile before starting."
       exit 0
     fi
     ! exists "$drop" || die "Rollout override already exists"
+    ! exists "$gate" || die "Supervisor binary already exists. Inspect it before enabling."
     [[ -r $etc/rollout.json && -f $data/blue/tunnels.yaml && -f $data/green/tunnels.yaml ]] || die "Prepare rollout.json and blue/green profiles first"
     "$bin" rollout supported || die "Install an RC.2-compatible supervisor first"
     install -m 755 "$bin" "$tmp/supervisor"
@@ -398,7 +403,10 @@ UNIT
       die "Restart failed. Restored the original binary."
     fi
     mv -T "$tmp/old" "$prev"
-    echo "Completed $action" ;;
+    echo "Completed $action"
+    if "$bin" rollout supported >/dev/null 2>&1; then
+      "$bin" health || echo "Local checks need attention. Run rd health for details."
+    fi ;;
   uninstall)
     ! exists "$drop" || die "Disable graceful mode first"
     [[ -f $bin && -L $link ]] || die "No managed installation"

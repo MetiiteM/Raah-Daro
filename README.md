@@ -41,6 +41,17 @@ rd test join 'RD-TEST1|...'      # Run on Kharej; live Reverse + Direct sync
 
 From a non-root account with administrator privileges, use `sudo rd`.
 
+### RC.2 operations
+
+Use `rd health` or press **H** in `rd` for a read-only installation report.
+`rd health --json` returns exit code 0 when local checks pass, 1 when setup
+needs attention and 2 for invalid usage. Check a client request separately.
+
+Regular updates restart active services. [Graceful TCP updates](docs/GRACEFUL_UPDATES.md)
+require an explicitly prepared two-slot installation. Changing a profile's
+rate, raising its quota or adding a mapping can be applied live. Removing
+or replacing a target can still interrupt active traffic.
+
 ### Offline installation
 
 Transfer the current Bash installer, the matching Linux binary, and its `SHA256SUMS` from a trusted source to the same directory. For ARM64, replace `amd64` with `arm64`.

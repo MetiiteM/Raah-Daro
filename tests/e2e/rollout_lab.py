@@ -13,8 +13,22 @@ import tempfile
 import threading
 import time
 
-from daemon_soak import Echo, ping
+from daemon_soak import ping
 from panel_pair import port, wait, stop
+
+
+class Echo(socketserver.BaseRequestHandler):
+    reject = threading.Event()
+    rejected = threading.Event()
+
+    def handle(self):
+        while data := self.request.recv(65536):
+            if self.reject.is_set():
+                self.rejected.set()
+                self.request.sendall(bytes(len(data)))
+            else:
+                self.request.sendall(data)
+
 
 
 def rehearsal(work, stack):
@@ -133,6 +147,17 @@ def rehearsal(work, stack):
             hold()
     held.pop().close()
     wait("retired worker stopped",lambda:idle("blue"))
+    # The worker is running and its profile is UP, but the target returns bad data.
+    Echo.reject.set()
+    try:
+        assert sp.run(deploy("update",rc2),timeout=45).returncode!=0
+        assert Echo.rejected.is_set()
+    finally:
+        Echo.reject.clear()
+    assert slot()=="green" and pid()==main and binary.read_bytes()==rc1.read_bytes()
+    ping(held[0],b"verified after target rejection")
+    assert fresh()
+    print("::notice title=Application gate::Wrong echo rejected while worker was UP; existing stream verified.")
     # A live process and a valid profile are insufficient. Break only the candidate's
     # peer, leave the current route running and verify restoration of the binary.
     wrong=json.loads((tmp/"blue"/"tunnels.yaml").read_text())

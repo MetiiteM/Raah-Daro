@@ -33,7 +33,7 @@ type slot struct {
 	cmd             *exec.Cmd
 	done            chan struct{}
 	digest          [32]byte
-	clients         int
+	clients         map[net.Conn]struct{}
 	deadline        time.Time
 }
 
@@ -151,7 +151,7 @@ func (g *gate) switchTo(ctx context.Context, idx int) error {
 	sum := sha256.Sum256(b)
 	s := g.slots[idx]
 	g.mu.Lock()
-	busy := s.clients > 0
+	busy := len(s.clients) > 0
 	g.mu.Unlock()
 	if s.running() && s.digest != sum {
 		if busy {
@@ -198,14 +198,34 @@ func (g *gate) sweep(now time.Time) error {
 			}
 			continue
 		}
-		g.mu.Lock()
-		stop := s.clients == 0 || !now.Before(s.deadline)
-		g.mu.Unlock()
-		if stop {
+		if g.drainExpired(s, now) {
 			s.stop()
 		}
 	}
 	return nil
+}
+
+// Half-open clients can outlive the daemon's side of a relay. Close them
+// explicitly on expiry so that a dead worker cannot pin the standby slot.
+func (g *gate) drainExpired(s *slot, now time.Time) bool {
+	g.mu.Lock()
+	if len(s.clients) == 0 {
+		g.mu.Unlock()
+		return true
+	}
+	if now.Before(s.deadline) && s.running() {
+		g.mu.Unlock()
+		return false
+	}
+	conns := make([]net.Conn, 0, len(s.clients))
+	for c := range s.clients {
+		conns = append(conns, c)
+	}
+	g.mu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	return true
 }
 
 func (g *gate) accept(l net.Listener) error {
@@ -216,14 +236,17 @@ func (g *gate) accept(l net.Listener) error {
 		}
 		g.mu.Lock()
 		s := g.slots[g.active]
-		s.clients++
+		if s.clients == nil {
+			s.clients = make(map[net.Conn]struct{})
+		}
+		s.clients[c] = struct{}{}
 		g.mu.Unlock()
 		go g.relay(c, s)
 	}
 }
 
 func (g *gate) relay(c net.Conn, s *slot) {
-	defer func() { g.mu.Lock(); s.clients--; g.mu.Unlock() }()
+	defer func() { g.mu.Lock(); delete(s.clients, c); g.mu.Unlock() }()
 	defer c.Close()
 	remote, err := net.DialTimeout("tcp", s.addr, 3*time.Second)
 	if err != nil {

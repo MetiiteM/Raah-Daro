@@ -4,6 +4,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -95,5 +96,24 @@ func TestRejectUnsafeWorker(t *testing.T) {
 	}
 	if _, e := prepare(d, "worker", c); e == nil {
 		t.Fatal("accepted empty slot")
+	}
+}
+
+func TestIdleClientDeadline(t *testing.T) {
+	now := time.Now()
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	g := &gate{}
+	s := &slot{cmd: &exec.Cmd{}, done: make(chan struct{}), clients: map[net.Conn]struct{}{server: {}}, deadline: now.Add(time.Minute)}
+	if g.drainExpired(s, now) {
+		t.Fatal("closed early")
+	}
+	if !g.drainExpired(s, s.deadline) {
+		t.Fatal("did not expire")
+	}
+	client.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := client.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("idle client retained: %v", err)
 	}
 }

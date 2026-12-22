@@ -21,6 +21,8 @@ jobs:
         run: |
           GOPROXY=off make build
           python3 tests/e2e/panel_pair.py bin/raah-daro
+      - name: Check simultaneous clients on loopback
+        run: python3 -B tests/e2e/capacity.py bin/raah-daro
       - name: Verify offline install, upgrade and rollback
         run: |
           make test-installer
@@ -84,11 +86,15 @@ jobs:
         env:
           RD_LAB_RUNNER: ${{ runner.environment }}
         run: python3 -B tests/e2e/systemd_lab.py "$RUNNER_TEMP/rehearsal"
-      - name: Rehearse RC.2 stable ingress with real update and rollback
+      - name: Rehearse stable ingress with real update and rollback
         env:
           RD_LAB_RUNNER: ${{ runner.environment }}
         run: |
+          set -eo pipefail
           go build -mod=vendor -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$(cat VERSION) -X main.Commit=$(git rev-parse --short HEAD) -X main.BuildDate=$(git show -s --format=%ct HEAD)" -o "$RUNNER_TEMP/rehearsal/rc2" ./cmd/raah-daro
           sha256sum "$RUNNER_TEMP/rehearsal/rc2"
           echo "::notice title=Candidate checksum::$(sha256sum "$RUNNER_TEMP/rehearsal/rc2" | cut -d' ' -f1)"
-          python3 -B tests/e2e/rollout_lab.py "$RUNNER_TEMP/rehearsal"
+          python3 -B tests/e2e/rollout_lab.py "$RUNNER_TEMP/rehearsal" 2>&1 | tee "$RUNNER_TEMP/rollout-check" || {
+            grep -E '^  File .*rollout_lab.py|^AssertionError|^RuntimeError|^Error: ' "$RUNNER_TEMP/rollout-check" | tail -4 | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }

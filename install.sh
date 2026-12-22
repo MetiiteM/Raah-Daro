@@ -17,6 +17,7 @@ Usage: bash install.sh [install|update|rollback|enable-graceful|disable-graceful
   --offline FILE       Use a local binary with adjacent SHA256SUMS or --sha256
   --sha256 HEX         Pin the expected SHA-256 digest
   --token TOKEN        Private GitHub access (prefer GH_TOKEN to avoid shell history)
+  --panel-confirm      Wait for one panel or terminal approval (supervised update/rollback)
   --no-menu            Skip the interactive menu
   -h, --help           Show this help
 
@@ -32,7 +33,7 @@ setup_link=
 repo=${RAAH_DARO_REPO:-MetiiteM/Raah-Daro}
 token=${GH_TOKEN:-}
 unset GH_TOKEN
-tag= file= pin= trusted= no_menu=
+tag= file= pin= trusted= no_menu= panel_confirm=
 case ${1:-} in
   apply) [[ ${2:-} == rd://?* ]] || die "Expected rd:// link"; setup_link=$2; shift 2 ;;
   install|update|rollback|enable-graceful|disable-graceful|uninstall) action=$1; shift ;;
@@ -40,6 +41,7 @@ esac
 while (($#)); do
   case $1 in
     -h|--help) usage; exit 0 ;;
+    --panel-confirm) panel_confirm=1; shift; continue ;;
     --no-menu) no_menu=1; shift; continue ;;
     --repo|--version|--offline|--sha256|--token|--bin)
       [[ -n ${2:-} && $2 != --* ]] || die "Missing value for $1" ;;
@@ -81,7 +83,11 @@ name=raah-daro-linux-$arch
 api=https://api.github.com/repos/$repo
 command -v systemctl >/dev/null || die "systemd required"
 command -v flock >/dev/null || die "Missing flock. Install util-linux and retry."
-if [[ -n $setup_link ]]; then
+if [[ -n $panel_confirm ]]; then
+  [[ $action == update || $action == rollback ]] && exists "$drop" || die "Panel confirmation requires a supervised update or rollback"
+  [[ $action == rollback || ( -n $file && -n $pin && -z $trusted ) ]] || die "Use --offline with --sha256 for a panel-confirmed update"
+fi
+if [[ -n $setup_link || -n $panel_confirm ]]; then
   command -v runuser >/dev/null || die "Missing runuser. Install util-linux and retry."
 fi
 mkdir -p /usr/local/bin
@@ -376,6 +382,7 @@ UNIT
       systemctl is-active --quiet "$service" || die "Graceful mode needs a running supervisor"
       [[ /proc/$(systemctl show -p MainPID --value "$service")/exe -ef $gate ]] || die "Supervisor is not running"
       for svc in raah-daro-panel.service raah-daro-bot.service; do
+        if [[ $svc == raah-daro-panel.service && -n $panel_confirm ]]; then continue; fi
         if systemctl is-active --quiet "$svc"; then die "Manage panel and bot separately before switching"; else
           rc=$?
           [[ $rc == 3 || $rc == 4 ]] || die "Cannot verify service state"
@@ -390,11 +397,23 @@ UNIT
     fi
     stage
     if ! exists "$drop"; then snapshot_units; fi
+    report_result() {
+      if [[ -n $panel_confirm ]]; then
+        runuser -u raah-daro -- "$gate" rollout finish "$1" || echo "Could not record result" >&2
+      fi
+    }
+    if [[ -n $panel_confirm ]]; then
+      digest=$(sha256sum "$tmp/new")
+      read -r _ _ target_version _ <<< "$("$tmp/new" version)"
+      echo "Awaiting a single decision in the update center (120 seconds)"
+      runuser -u raah-daro -- "$gate" rollout await "$action" "$target_version" "${digest%% *}" || die "No approval. Installed version unchanged."
+    fi
     ln "$bin" "$tmp/old"
     mv -T "$tmp/new" "$bin"
     if exists "$drop"; then
       if ! "$gate" rollout switch; then
         mv -T "$tmp/old" "$bin"
+        report_result restored
         die "Health gate failed. Restored the previous binary; check supervisor status."
       fi
     elif ((${#active[@]})) && ! restart_active; then
@@ -403,6 +422,7 @@ UNIT
       die "Restart failed. Restored the original binary."
     fi
     mv -T "$tmp/old" "$prev"
+    report_result completed
     echo "Completed $action"
     if "$bin" rollout supported >/dev/null 2>&1; then
       "$bin" health || echo "Local checks need attention. Run rd health for details."

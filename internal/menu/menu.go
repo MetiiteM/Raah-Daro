@@ -108,6 +108,7 @@ func (m *Menu) Run(ctx context.Context) error {
 		m.renderItem("0", "Exit", "")
 		m.println()
 		m.println(m.p().muted("  D Dashboard   H Health"))
+		m.println(m.p().muted("  G Graceful setup   U Updates"))
 		m.println(m.p().muted("  ? Help        q Quit"))
 
 		if flash != "" {
@@ -137,6 +138,10 @@ func (m *Menu) Run(ctx context.Context) error {
 			exitEOF = m.runManage(ctx)
 		case "d":
 			exitEOF = m.runDashboard(ctx)
+		case "g":
+			exitEOF = m.gracefulWizard()
+		case "u":
+			exitEOF = m.updateCenter(ctx)
 		case "h":
 			m.clearScreen()
 			m.ShowHealth(m.Health(ctx))

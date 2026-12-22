@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import socketserver
 import subprocess as sp
@@ -14,7 +15,7 @@ import threading
 import time
 
 from daemon_soak import ping
-from panel_pair import port, wait, stop
+from panel_pair import Panel, port, wait, stop
 
 
 class Echo(socketserver.BaseRequestHandler):
@@ -106,6 +107,23 @@ def rehearsal(work, stack):
     wait("stable entry",fresh)
     main=pid()
     assert main>0 and slot()=="blue"
+    panel=Panel()
+    token=secrets.token_hex(32)
+    ui=sp.Popen(["sudo","-u","raah-daro","--preserve-env=RAAH_DARO_PANEL_TOKEN",str(binary)+".supervisor","panel",
+                  "--dir",str(root),"--listen",panel.addr,"--base-path","/lab/","--tls-mode","off","--enable-controls"],
+                 env=dict(os.environ,RAAH_DARO_PANEL_TOKEN=token),stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+    stack.callback(stop,ui)
+    wait("rollout panel",lambda:panel.call("auth/status"))
+    panel.call("system/rollout",expected=401)
+    assert panel.call("auth/login",{"token":token})["authenticated"]
+    def decide(body,expected=200):
+        panel.client.addheaders=[("X-RD-Rollout","1")]
+        try:
+            return panel.call("system/rollout/command",body,expected=expected)
+        finally:
+            panel.client.addheaders=[]
+    assert decide(dict(action="plan",config=json.loads(cfg.read_text())))["ready"]
+    assert panel.call("system/rollout")["supervisor"]["active"]=="blue"
     sp.run(deploy("update",rc1),check=True)
     assert slot()=="green"
     wait("initial drain",lambda:idle("blue"))
@@ -117,8 +135,18 @@ def rehearsal(work, stack):
     hold()
     for action,asset in [("update",rc2),("rollback",None)]:
         before=slot()
-        cmd=sp.Popen(deploy(action,asset))
+        args=deploy(action,asset)+["--panel-confirm"]
+        cmd=sp.Popen(args)
         stack.callback(stop,cmd)
+        def pending():
+            view=panel.call("system/rollout")
+            op=view.get("operation") or {}
+            return op if op.get("state")=="waiting" else None
+        op=wait("request",pending)
+        assert op["action"]==action and op["sha256"]==hashlib.sha256((asset or rc1).read_bytes()).hexdigest()
+        decision={"action":"approve","id":op["id"]}
+        panel.call("system/rollout/command",decision,expected=403)
+        assert decide(decision)["accepted"]
         start=last=time.monotonic()
         longest=0
         count=0
@@ -141,6 +169,11 @@ def rehearsal(work, stack):
         print("::notice title=Graceful "+action+"::"+json.dumps(dict(
             open_streams_survived=len(held),fresh_successes=count,failed_requests=0,
             max_success_gap_s=round(longest,3),elapsed_s=round(last-start,3))),flush=True)
+        view=panel.call("system/rollout")
+        assert view["supervisor"]["active"]==slot()
+        assert view["operation"]["state"]=="completed"
+        assert any(x["state"]=="draining" and x["clients"]>=1 for x in view["supervisor"]["slots"])
+        decide(decision,expected=409)
         if action=="update":
             report=json.loads(sp.check_output(["sudo","/usr/local/bin/rd","health","--json"]))
             assert report["ready"] and report["up"]==1

@@ -30,6 +30,7 @@ type Config struct {
 
 type slot struct {
 	name, dir, addr string
+	version         string // published with active under gate.mu
 	cmd             *exec.Cmd
 	done            chan struct{}
 	digest          [32]byte
@@ -38,11 +39,12 @@ type slot struct {
 }
 
 type gate struct {
-	cfg         Config
-	binary, dir string
-	mu          sync.Mutex
-	active      int
-	slots       [2]*slot
+	cfg              Config
+	binary, dir      string
+	mu               sync.Mutex
+	active           int
+	slots            [2]*slot
+	checking, failed bool
 }
 
 func prepare(dir, bin string, c Config) (*gate, error) {
@@ -119,27 +121,29 @@ func (s *slot) start(bin string, digest [32]byte) error {
 	return nil
 }
 
-func (s *slot) ready(ctx context.Context, check string) error {
+func (s *slot) ready(ctx context.Context, check string) (string, error) {
 	client := api.NewClient(api.SocketPath(s.dir))
+	var version string
 	for successes := 0; successes < 2; {
 		if !s.running() {
-			return errors.New("candidate exited")
+			return "", errors.New("candidate exited")
 		}
 		st, err := client.GetStatus(ctx)
 		if err == nil && len(st.Profiles) == 1 && st.Profiles[0].State == "UP" && Probe(ctx, s.addr, check) == nil {
 			successes++
+			version = st.Version
 		} else {
 			successes = 0
 		}
 		select {
 		case <-ctx.Done():
-			return errors.New("worker health or end-to-end check failed")
+			return "", errors.New("worker health or end-to-end check failed")
 		case <-s.done:
-			return errors.New("candidate exited")
+			return "", errors.New("candidate exited")
 		case <-time.After(150 * time.Millisecond):
 		}
 	}
-	return nil
+	return version, nil
 }
 
 // Only the control loop starts or stops workers. No probe holds the routing lock.
@@ -170,7 +174,8 @@ func (g *gate) switchTo(ctx context.Context, idx int) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	if err = s.ready(ctx, g.cfg.Check); err == nil {
+	version, err := s.ready(ctx, g.cfg.Check)
+	if err == nil {
 		err = tunnels.ReplaceFile(filepath.Join(g.dir, "active-slot"), []byte(s.name))
 	}
 	if err != nil {
@@ -186,6 +191,8 @@ func (g *gate) switchTo(ctx context.Context, idx int) error {
 		old.deadline = time.Now().Add(time.Duration(g.cfg.DrainSeconds) * time.Second)
 	}
 	g.active = idx
+	s.version = version
+	g.checking, g.failed = false, false
 	s.deadline = time.Time{}
 	return nil
 }
@@ -200,6 +207,10 @@ func (g *gate) sweep(now time.Time) error {
 		}
 		if g.drainExpired(s, now) {
 			s.stop()
+			g.mu.Lock()
+			s.version = ""
+			s.deadline = time.Time{}
+			g.mu.Unlock()
 		}
 	}
 	return nil
@@ -317,21 +328,7 @@ func Serve(ctx context.Context, dir, bin, config, socket string) error {
 	requests := make(chan net.Conn)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() {
-		for {
-			conn, e := ctl.Accept()
-			if e != nil {
-				failures <- e
-				return
-			}
-			select {
-			case requests <- conn:
-			case <-ctx.Done():
-				_ = conn.Close()
-				return
-			}
-		}
-	}()
+	go func() { failures <- g.control(ctx, ctl, requests) }()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -346,24 +343,24 @@ func Serve(ctx context.Context, dir, bin, config, socket string) error {
 			}
 		case conn := <-requests:
 			_ = conn.SetDeadline(time.Now().Add(32 * time.Second))
-			var op [1]byte
-			if _, err = io.ReadFull(conn, op[:]); err == nil && op[0] == 'S' {
-				current, e := prepare(dir, bin, c)
-				if e == nil {
-					for i, s := range current.slots {
-						if s.addr != g.slots[i].addr {
-							e = errors.New("slot listeners changed")
-						}
+			current, e := prepare(dir, bin, c)
+			if e == nil {
+				for i, s := range current.slots {
+					if s.addr != g.slots[i].addr {
+						e = errors.New("slot listeners changed")
 					}
 				}
-				if e == nil {
-					e = g.switchTo(ctx, 1-g.active)
-				}
-				if e != nil {
-					fmt.Fprintln(conn, e)
-				} else {
-					fmt.Fprintln(conn, "ok")
-				}
+			}
+			if e == nil {
+				e = g.switchTo(ctx, 1-g.active)
+			}
+			if e != nil {
+				g.mu.Lock()
+				g.checking, g.failed = false, true
+				g.mu.Unlock()
+				fmt.Fprintln(conn, e)
+			} else {
+				fmt.Fprintln(conn, "ok")
 			}
 			_ = conn.Close()
 		}

@@ -5,6 +5,8 @@ func remedy(c *CheckResult) {
 		return
 	}
 	hints := map[string][2]string{
+		"tunnels_yaml":        {"Review the profile syntax and the last valid configuration.", "ساختار پروفایل‌ها را با آخرین نسخهٔ سالم تنظیمات مقایسه کنید."},
+		"component_version":   {"Compare panel and daemon versions.", "نسخهٔ پنل و دیمون را در بخش بکاپ و سیستم مقایسه کنید."},
 		"identity_integrity":  {"Check the node directory, identity files and owner permissions before restarting.", "مسیر گره، فایل‌های هویت و دسترسی مالک را بررسی کنید. کلیدها را بازنویسی نکنید."},
 		"stores_integrity":    {"Check peer and mapping files for syntax and ownership errors.", "قالب فایل‌های همتا و نگاشت و دسترسی مالک را بررسی کنید."},
 		"policy_config":       {"Validate the policy file and restore the last valid copy if needed.", "قالب فایل سیاست را بررسی و در صورت نیاز نسخهٔ سالم قبلی را بازیابی کنید."},

@@ -651,19 +651,8 @@ $("settings-body").replaceChildren(box);
 if (state.subtab === "doctor") {
 box.textContent="…";
 try {
-const rep=await api("/api/v1/doctor?mask=true");
-const checks=rep.checks || [];
-const rank=c=>["FAIL","WARN","INFO","PASS"].indexOf(c.status);
-checks.sort((a,b)=>rank(a)-rank(b));
-box.replaceChildren(h("div",{class:"view-toolbar"},
-h("strong",{text:rep.overall_status||"—"}),
-action(t("nav_monitor"),()=>switchView("monitor"),"ghost",false),
-action(t("copy_masked"),()=>copyText(JSON.stringify(rep,null,2)),"amber",false)));
-for(const c of checks) {
-const hint=fa(c.suggestion_fa,c.suggestion)||c.suggestion;
-box.append(h("div",{class:"diff-row"},badge(c.status),h("strong",{text:c.name}),
-h("div",{dir:"auto",text:c.summary}),hint && h("small",{class:"muted",dir:"auto",text:hint})));
-}
+const {diagnostics}=await import("./diagnostics.js");
+await diagnostics({api,h,fa,t,action,badge,pair,switchView,renderSettings,toast},box);
 } catch(e) { box.textContent=e.message; }
 return;
 }
@@ -714,7 +703,7 @@ applyPermissions();
 function updateViewTitle() {
 $("view-title").textContent = t("nav_"+state.view);
 }
-function switchView(view) {
+function switchView(view,logs=false) {
 stopMonitor();
 state.view = view;
 ["dashboard", "tunnels", "test", "monitor", "settings"].forEach((v) => {
@@ -724,7 +713,7 @@ document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
 btn.classList.toggle("active", btn.getAttribute("data-view") === view);
 });
 updateViewTitle();
-if (view === "monitor") monitor();
+if (view === "monitor") monitor(logs);
 if (view === "dashboard") renderDashboard();
 if (view === "tunnels") renderTunnels();
 if (view === "test") connectCoordSSE();
@@ -812,7 +801,7 @@ applyLang();
 if (state.view === "dashboard") renderDashboard();
 if (state.view === "tunnels") renderTunnels();
 if (state.view === "settings") renderSettings();
-if (state.view === "monitor") monitor();
+if (state.view === "monitor") monitor($("monitor").querySelector("select")?.selectedIndex===1);
 });
 $("logout-btn").addEventListener("click", async () => {
 try {
@@ -893,13 +882,14 @@ function stopMonitor() {
 clearInterval(monitorTimer);
 clear($("monitor"));
 }
-function monitor() {
+function monitor(logs=false) {
 stopMonitor();
 const root = $("monitor");
 const events = fa("رویدادها","Events");
 const source = select([events,fa("لاگ سرویس","Service log")]);
+if(logs) source.selectedIndex=1;
 const all = fa("همه","All");
-const level = select([all,"WARN","ERROR","INFO"]);
+const level = select([all,"WARN","ERROR","INFO","DEBUG"]);
 const search = input("","search",{required:false,placeholder:fa("جست‌وجو","Search")});
 search.className="input";
 search.setAttribute("aria-label",search.placeholder);
@@ -909,6 +899,7 @@ const pause = action(fa("توقف","Pause"),()=>{
 paused=!paused;
 pause.textContent=paused?fa("ادامه","Resume"):fa("توقف","Pause");
 if (!paused) load();
+else {request++;refresh.disabled=false;stamp.textContent=fa("متوقف شد","Paused");}
 },"ghost",false);
 const refresh = action(t("refresh"),load,"ghost",false);
 root.append(pair(field(fa("منبع","Source"),source),field(fa("شدت","Severity"),level)),
@@ -942,7 +933,7 @@ h("div",{dir:"auto",text:[x.path_id,x.reason,x.message||x.msg,x.repeat_count?"×
 row.level=/ERROR|CRITICAL|FATAL/.test(severity)?"ERROR":severity;
 return row;
 });
-stamp.textContent=rows.length+fa(" مورد · آخرین دریافت "," entries · Updated ")+new Date().toLocaleTimeString(state.lang);
+stamp.textContent=rows.length+fa(" مورد · آخرین دریافت "," entries · Updated ")+new Date().toLocaleTimeString(state.lang)+(paused?"":fa(" · هر ۱۰ ثانیه"," · every 10s"));
 paint();
 } catch {
 if (id===request) stamp.textContent=fa("دریافت ناموفق","Refresh failed");

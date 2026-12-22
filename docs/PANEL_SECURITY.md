@@ -1,5 +1,13 @@
 # Panel account security
 
+## Diagnostics and support reports
+
+Open **Settings → Doctor** for a snapshot of checks, recent log counts and outages. Refresh to sample again. **Live logs** opens the monitor with the latest 100 entries. It polls every ten seconds while visible and supports search, severity filtering and pause. Counts refer to entries, not repeated messages.
+
+Outage history uses the daemon's last 256 events. Losing one path or switching routes does not count as a full outage. An incomplete interval has unknown duration. Ongoing durations use the daemon's observation time. The event window can roll over or reset on restart.
+
+The JSON download and clipboard share the same restricted fields. Only known check categories and statuses, severity counts, outage durations and recovery flags are included. The report excludes log messages, file paths, addresses, identifiers, free-form suggestions and timestamps. Unavailable sources return null. Review screenshots separately because the local view includes more detail.
+
 ## Backups and system status
 
 **Settings → Backup & System** shows the panel host platform, logical CPU count, panel and daemon versions, and the systemd state of the daemon, panel and bot. Unknown means the service manager did not report a state. The daemon badge uses the daemon API independently.

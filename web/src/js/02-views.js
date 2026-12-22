@@ -389,19 +389,8 @@ async function renderSettings() {
   if (state.subtab === "doctor") {
     box.textContent="…";
     try {
-      const rep=await api("/api/v1/doctor?mask=true");
-      const checks=rep.checks || [];
-      const rank=c=>["FAIL","WARN","INFO","PASS"].indexOf(c.status);
-      checks.sort((a,b)=>rank(a)-rank(b));
-      box.replaceChildren(h("div",{class:"view-toolbar"},
-        h("strong",{text:rep.overall_status||"—"}),
-        action(t("nav_monitor"),()=>switchView("monitor"),"ghost",false),
-        action(t("copy_masked"),()=>copyText(JSON.stringify(rep,null,2)),"amber",false)));
-      for(const c of checks) {
-        const hint=fa(c.suggestion_fa,c.suggestion)||c.suggestion;
-        box.append(h("div",{class:"diff-row"},badge(c.status),h("strong",{text:c.name}),
-          h("div",{dir:"auto",text:c.summary}),hint && h("small",{class:"muted",dir:"auto",text:hint})));
-      }
+      const {diagnostics}=await import("./diagnostics.js");
+      await diagnostics({api,h,fa,t,action,badge,pair,switchView,renderSettings,toast},box);
     } catch(e) { box.textContent=e.message; }
     return;
   }

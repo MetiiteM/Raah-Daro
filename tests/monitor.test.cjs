@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const path = require("node:path");
 const source = fs.readFileSync(path.join(__dirname,"../web/src/js/04-monitor.js"),"utf8");
 
-function mount() {
+function mount(logs=false) {
   const pending = [];
   let tick;
   function h(tag, attrs, ...children) {
@@ -31,7 +31,7 @@ function mount() {
     api:url=>new Promise((resolve,reject)=>pending.push({url,resolve,reject}))
   });
   vm.runInContext(source,ctx);
-  ctx.monitor();
+  ctx.monitor(logs);
   const [filters,query,toolbar,feed]=root.children;
   const [buttons,status]=toolbar.children;
   const [pause,refresh]=buttons.children;
@@ -40,6 +40,18 @@ function mount() {
 }
 
 const settle = () => new Promise(resolve=>setImmediate(resolve));
+
+test("doctor shortcut opens logs and pause ignores pending responses",async()=>{
+  const m=mount(true);
+  assert.match(m.pending[0].url,/logs\?tail=100$/);
+  m.pause.click();
+  m.pending[0].resolve({entries:[{msg:"late"}]});
+  await settle();
+  assert.equal(m.status.textContent,"Paused");
+  assert.doesNotMatch(m.feed.textContent,/late/);
+  m.pause.click();
+  assert.equal(m.pending.length,2);
+});
 
 test("late events cannot replace logs and failed refresh preserves the snapshot",async()=>{
   const m=mount();

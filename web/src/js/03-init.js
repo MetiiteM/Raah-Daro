@@ -15,7 +15,7 @@ function updateViewTitle() {
   $("view-title").textContent = t("nav_"+state.view);
 }
 
-function switchView(view) {
+function switchView(view,logs=false) {
   stopMonitor();
   state.view = view;
   ["dashboard", "tunnels", "test", "monitor", "settings"].forEach((v) => {
@@ -25,7 +25,7 @@ function switchView(view) {
     btn.classList.toggle("active", btn.getAttribute("data-view") === view);
   });
   updateViewTitle();
-  if (view === "monitor") monitor();
+  if (view === "monitor") monitor(logs);
   if (view === "dashboard") renderDashboard();
   if (view === "tunnels") renderTunnels();
   if (view === "test") connectCoordSSE();
@@ -120,7 +120,7 @@ function bindEvents() {
     if (state.view === "dashboard") renderDashboard();
     if (state.view === "tunnels") renderTunnels();
     if (state.view === "settings") renderSettings();
-    if (state.view === "monitor") monitor();
+    if (state.view === "monitor") monitor($("monitor").querySelector("select")?.selectedIndex===1);
   });
   $("logout-btn").addEventListener("click", async () => {
     try {

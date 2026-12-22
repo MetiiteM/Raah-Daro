@@ -83,10 +83,11 @@ func checkProfilesFile(tPath string, profiles *[]tunnels.Profile) CheckResult {
 	}
 	if len(f.Tunnels) == 0 {
 		return CheckResult{
-			Name:       "tunnels_yaml",
-			Status:     StatusWarn,
-			Summary:    "tunnels.yaml has 0 configured tunnels",
-			Suggestion: "Run 'sudo rd' to create or import a tunnel",
+			Name:         "tunnels_yaml",
+			Status:       StatusWarn,
+			Summary:      "tunnels.yaml has 0 configured tunnels",
+			Suggestion:   "Run 'sudo rd' to create or import a tunnel",
+			SuggestionFA: "از بخش تونل‌ها یک تونل بسازید یا تنظیمات موجود را وارد کنید.",
 		}
 	}
 	if profiles != nil {

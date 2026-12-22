@@ -122,3 +122,6 @@ tr:last-child td{border-bottom:none}
 .alert-choice{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}
 .alert-choice input{width:18px;height:18px;accent-color:var(--emerald)}
 .alert-choice:has(:checked){color:var(--emerald)}
+.diag-check{display:grid;gap:6px;padding-block:12px;border-top:1px solid var(--border);font-size:13px}
+.diag-check [dir=auto]{unicode-bidi:plaintext}
+#settings-body summary{cursor:pointer}

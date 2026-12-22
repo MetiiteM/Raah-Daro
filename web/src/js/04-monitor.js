@@ -4,13 +4,14 @@ function stopMonitor() {
   clear($("monitor"));
 }
 
-function monitor() {
+function monitor(logs=false) {
   stopMonitor();
   const root = $("monitor");
   const events = fa("رویدادها","Events");
   const source = select([events,fa("لاگ سرویس","Service log")]);
+  if(logs) source.selectedIndex=1;
   const all = fa("همه","All");
-  const level = select([all,"WARN","ERROR","INFO"]);
+  const level = select([all,"WARN","ERROR","INFO","DEBUG"]);
   const search = input("","search",{required:false,placeholder:fa("جست‌وجو","Search")});
   search.className="input";
   search.setAttribute("aria-label",search.placeholder);
@@ -20,6 +21,7 @@ function monitor() {
     paused=!paused;
     pause.textContent=paused?fa("ادامه","Resume"):fa("توقف","Pause");
     if (!paused) load();
+    else {request++;refresh.disabled=false;stamp.textContent=fa("متوقف شد","Paused");}
   },"ghost",false);
   const refresh = action(t("refresh"),load,"ghost",false);
   root.append(pair(field(fa("منبع","Source"),source),field(fa("شدت","Severity"),level)),
@@ -53,7 +55,7 @@ function monitor() {
         row.level=/ERROR|CRITICAL|FATAL/.test(severity)?"ERROR":severity;
         return row;
       });
-      stamp.textContent=rows.length+fa(" مورد · آخرین دریافت "," entries · Updated ")+new Date().toLocaleTimeString(state.lang);
+      stamp.textContent=rows.length+fa(" مورد · آخرین دریافت "," entries · Updated ")+new Date().toLocaleTimeString(state.lang)+(paused?"":fa(" · هر ۱۰ ثانیه"," · every 10s"));
       paint();
     } catch {
       if (id===request) stamp.textContent=fa("دریافت ناموفق","Refresh failed");

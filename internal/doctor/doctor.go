@@ -318,10 +318,11 @@ func checkPeersAndMappings(dataDir string) CheckResult {
 
 	if len(peers) == 0 {
 		return CheckResult{
-			Name:       "stores_integrity",
-			Status:     StatusWarn,
-			Summary:    fmt.Sprintf("stores valid, but 0 paired peers configured (%d mappings)", len(rules)),
-			Suggestion: fmt.Sprintf("raah-daro pair listen --dir %s --bind 0.0.0.0:8443 --public <PUBLIC_IP>:8443", dataDir),
+			Name:         "stores_integrity",
+			Status:       StatusWarn,
+			Summary:      fmt.Sprintf("stores valid, but 0 paired peers configured (%d mappings)", len(rules)),
+			SuggestionFA: "اگر قرار است این گره به همتا وصل شود، ابتدا دو گره را جفت کنید.",
+			Suggestion:   fmt.Sprintf("raah-daro pair listen --dir %s --bind 0.0.0.0:8443 --public <PUBLIC_IP>:8443", dataDir),
 		}
 	}
 

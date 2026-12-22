@@ -339,12 +339,34 @@ func TestWorkerPoolScope(t *testing.T) {
 		t.Fatal("ordinary daemon changed")
 	}
 	t.Setenv("RAAH_DARO_ROLLOUT_WORKER", "1")
-	if workerPool(p, "tcp-tls", 1) != 4 || workerPool(p, "quic", 1) != 1 {
+	if workerPool(p, "tcp-tls", 1) != 2 || workerPool(p, "quic", 1) != 1 {
 		t.Fatal("unexpected worker defaults")
 	}
 	for _, other := range []Profile{{Direction: "reverse"}, {Direction: "direct", Fine: Tune{Pool: 1}}, {Direction: "direct", Preset: "turbo"}, {Direction: "direct", CarryUDP: true}, {Direction: "direct", Mode: "l3"}} {
 		if workerPool(other, "tcp-tls", 2) != 2 {
 			t.Fatalf("override changed: %+v", other)
 		}
+	}
+}
+
+func TestProfileResumeScope(t *testing.T) {
+	plain := context.Background()
+	enabled := WithTCPResume(plain)
+	p := Profile{Direction: "reverse"}
+	t.Setenv("RAAH_DARO_ROLLOUT_WORKER", "")
+	if resumeEnabled(plain, p, "tcp-tls") || !resumeEnabled(enabled, p, "tcp-tls") || resumeEnabled(enabled, p, "quic") {
+		t.Fatal("reverse opt-in")
+	}
+	t.Setenv("RAAH_DARO_ROLLOUT_WORKER", "1")
+	if resumeEnabled(plain, p, "tcp-tls") {
+		t.Fatal("unrequested reverse resume")
+	}
+	p.Direction = "direct"
+	if !resumeEnabled(plain, p, "tcp-tls") {
+		t.Fatal("missing supervised resume")
+	}
+	p.CarryUDP = true
+	if resumeEnabled(enabled, p, "tcp-tls") {
+		t.Fatal("mixed profile")
 	}
 }

@@ -117,7 +117,7 @@ func (i *instance) owns(b binding) bool {
 func workerPool(p Profile, carrier string, configured int) int {
 	if p.Direction == "direct" && carrier == transport.CarrierTCPTLS && p.Mode != "l3" && !p.CarryUDP &&
 		p.Fine.Pool == 0 && (p.Preset == "" || p.Preset == "balance") && os.Getenv("RAAH_DARO_ROLLOUT_WORKER") == "1" {
-		return 4
+		return 2
 	}
 	return configured
 }
@@ -128,6 +128,7 @@ func (g *group) prepare(ctx context.Context, p Profile, old *instance) (*instanc
 		return nil, e
 	}
 	cfg.PoolSize = workerPool(p, ep.Carrier, cfg.PoolSize)
+	cfg.SessionConfig.EnableTCPResume = resumeEnabled(ctx, p, ep.Carrier)
 	paired, ok := g.peers.GetPeer(p.Peer)
 	if !ok || paired.Status == "revoked" {
 		return nil, fmt.Errorf("peer %q not paired or revoked", p.Peer)
@@ -282,6 +283,20 @@ func (g *group) apply(ctx context.Context, f File) error {
 }
 
 const profileInterval = 750 * time.Millisecond
+
+type resumeKey struct{}
+
+// WithTCPResume forwards the daemon opt-in to each independently managed profile.
+// Both endpoints still need to negotiate resume, and the session registry stays per profile.
+func WithTCPResume(ctx context.Context) context.Context {
+	return context.WithValue(ctx, resumeKey{}, true)
+}
+func resumeEnabled(ctx context.Context, p Profile, carrier string) bool {
+	if p.Mode == "l3" || p.CarryUDP || carrier != transport.CarrierTCPTLS {
+		return false
+	}
+	return ctx.Value(resumeKey{}) == true || (p.Direction == "direct" && os.Getenv("RAAH_DARO_ROLLOUT_WORKER") == "1")
+}
 
 // Watch retains the last valid configuration on read/parse errors.
 // Explicitly saving tunnels: [] stops all named profiles.

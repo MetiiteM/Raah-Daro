@@ -23,6 +23,7 @@ jobs:
           python3 tests/e2e/panel_pair.py bin/raah-daro
       - name: Check simultaneous clients on loopback
         run: python3 -B tests/e2e/capacity.py bin/raah-daro
+      - run: python3 -B tests/e2e/resume_pool.py bin/raah-daro
       - name: Verify offline install, upgrade and rollback
         run: |
           make test-installer

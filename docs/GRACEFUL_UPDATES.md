@@ -26,14 +26,23 @@ identity, counters, credentials or application state across slots.
 ## TCP session isolation
 
 A supervised direct TCP/TLS worker with the default or balance preset now
-uses four independent sessions when the profile omits a pool size. This
+uses two independent sessions when the profile omits a pool size. This
 limits the number of streams sharing TCP retransmission stalls and lets
 healthy sessions accept new connections during a return to a draining
 slot. Active streams remain on their original session. Readiness still
 requires UP and two valid replies. A shared network outage can affect all
-sessions. Allow capacity for four sessions per slot on both peers.
+sessions. Allow capacity for two sessions per slot on both peers.
 
-For rollback to older binaries, explicitly use `fine_tune: {pool_size: 4}`
+The supervised direct worker advertises TCP resume for TCP-only profiles.
+Enable `--resume-tcp` on the reverse daemon to negotiate it for named
+TCP/TLS profiles. When both ends support resume, an unacknowledged frame
+can be retried on another eligible authenticated session for the same peer.
+The remote application connection stays attached to the profile's registry.
+This requires a surviving session and does not migrate streams across workers.
+A legacy endpoint without this capability keeps ordinary pinned streams.
+The extra acknowledgement round trips can reduce throughput. Test before use.
+
+For rollback to older binaries, explicitly use `fine_tune: {pool_size: 2}`
 on the older direct profile before starting the pilot. Older daemons ignore
 the supervisor default. Set `pool_size: 1` to retain single-session behavior.
 Ordinary daemons, other presets and explicit positive pool sizes are unchanged.

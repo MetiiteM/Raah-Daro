@@ -1371,7 +1371,11 @@ func runDaemon(args []string) {
 		profilesWG.Add(1)
 		go func() {
 			defer profilesWG.Done()
-			tunnels.Watch(ctx, profileMonitor, *profiles, id, peerStore, func(format string, a ...any) { logger.Infof("tunnels", format, a...) })
+			profileCtx := ctx
+			if *resumeTCP {
+				profileCtx = tunnels.WithTCPResume(ctx)
+			}
+			tunnels.Watch(profileCtx, profileMonitor, *profiles, id, peerStore, func(format string, a ...any) { logger.Infof("tunnels", format, a...) })
 		}()
 	}
 	fmt.Println("Daemon running. Press Ctrl+C to shut down gracefully...")

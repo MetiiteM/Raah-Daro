@@ -26,7 +26,7 @@ class Echo(socketserver.BaseRequestHandler):
             self.request.sendall(data)
 
 
-def start_pair(binary, root, stack, ingress, target):
+def start_pair(binary, root, stack, ingress, target, *, relay=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("RAAH_DARO_")}
 
     def launch(label, *args, trace=False):
@@ -47,14 +47,20 @@ def start_pair(binary, root, stack, ingress, target):
     if launch("join", "pair", "join", "--dir", b, code[0]).wait(15) or pairing.wait(15):
         raise RuntimeError("pairing failed")
     endpoint = port()
+    if relay:
+        relay.target = endpoint
     processes = {}
     for node, peer, direction in [(a, b, "reverse"), (b, a, "direct")]:
         profile = dict(name="lab", direction=direction, endpoint=endpoint, preset="balance",
                        peer_id=json.loads((peer / "node.json").read_text())["node_id"])
+        if relay:
+            profile["fine_tune"] = {"pool_size": 2}
+            if node == b:
+                profile["endpoint"] = "127.0.0.1:" + str(relay.server_address[1])
         if node == b:
             profile["mappings"] = [dict(listen=ingress, target=target)]
         (node / "tunnels.yaml").write_text(json.dumps(dict(version=1, tunnels=[profile])))
-        processes[direction] = launch(direction, "daemon", "--dir", node, "--status-interval", "0", trace=True)
+        processes[direction] = launch(direction, "daemon", "--dir", node, "--status-interval", "0", *(["--resume-tcp"] if relay else []), trace=True)
     return processes
 
 

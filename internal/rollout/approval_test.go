@@ -8,6 +8,18 @@ import (
 	"time"
 )
 
+func TestUntrustedOperation(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "control.sock")
+	op := Operation{strings.Repeat("a", 32), "update", "v2.0.3", strings.Repeat("f", 64), "waiting", time.Now().Add(-time.Second)}
+	if record(socket, op) != nil || CurrentOperation(socket).State != "expired" {
+		t.Fatal("stale operation")
+	}
+	op.Target = "v2\x1b[0m"
+	if record(socket, op) != nil || CurrentOperation(socket) != nil {
+		t.Fatal("unsafe target")
+	}
+}
+
 func TestOneDecisionOnly(t *testing.T) {
 	for _, yes := range []bool{true, false} {
 		dir := t.TempDir()

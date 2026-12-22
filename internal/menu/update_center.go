@@ -19,7 +19,7 @@ func (m *Menu) updateCenter(ctx context.Context) bool {
 		} else {
 			m.println("  Stage: " + v.Stage)
 			for _, s := range v.Slots {
-				m.println(fmt.Sprintf("  %s · %s · %s · %d streams", s.Name, s.State, s.Version, s.Clients))
+				m.println(fmt.Sprintf("  %s · %s · %s · %d streams %s", s.Name, s.State, s.Version, s.Clients, s.Health))
 				if s.Deadline != nil {
 					m.println("    Drain until " + s.Deadline.UTC().Format(time.RFC3339))
 				}

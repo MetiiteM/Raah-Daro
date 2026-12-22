@@ -101,7 +101,10 @@ export async function system({api,apiURL,h,fa,field,pair,fmtBytes,pillClass,acti
     !info.storage?fa("پوشهٔ داده تنظیم نشده است.","Data directory unavailable."):
     !window.isSecureContext?fa("برای بکاپ از HTTPS یا localhost استفاده کنید.","Open via HTTPS or localhost for backups."):"";
   const advanced=h("details",{},h("summary",{text:fa("ابزارهای سیستم","System tools")}));
-  box.replaceChildren(stack(overview,reason?note(reason):panels,result,advanced));
+  const updates=card();
+  box.replaceChildren(stack(overview,updates,reason?note(reason):panels,result,advanced));
+  import("./rollout.js").then(m=>m.center({api,h,fa,field,pair,action,info},updates))
+    .catch(()=>updates.replaceChildren(note(fa("مرکز به‌روزرسانی در دسترس نیست.","Update center unavailable."))));
   let capRow = note(fa("وضعیت CAP_NET_RAW در دسترس نیست.","CAP_NET_RAW status unavailable."));
   try {
     const cap = await api("/api/v1/system/capabilities");

@@ -171,6 +171,7 @@ def rehearsal(work, stack):
             max_success_gap_s=round(longest,3),elapsed_s=round(last-start,3))),flush=True)
         view=panel.call("system/rollout")
         assert view["supervisor"]["active"]==slot()
+        assert any(x["state"]=="active" and x.get("health")=="UP" for x in view["supervisor"]["slots"])
         assert view["operation"]["state"]=="completed"
         assert any(x["state"]=="draining" and x["clients"]>=1 for x in view["supervisor"]["slots"])
         decide(decision,expected=409)

@@ -57,6 +57,17 @@ func CurrentOperation(socket string) *Operation {
 	if e != nil || json.Unmarshal(raw, &op) != nil {
 		return nil
 	}
+	if len(op.ID) != 32 || len(op.SHA) != 64 || !versionPattern.MatchString(op.Target) || (op.Action != "update" && op.Action != "rollback") || op.Expires.IsZero() {
+		return nil
+	}
+	if _, err := hex.DecodeString(op.ID + op.SHA); err != nil {
+		return nil
+	}
+	switch op.State {
+	case "waiting", "applying", "expired", "completed", "cancelled", "restored", "failed":
+	default:
+		return nil
+	}
 	if (op.State == "waiting" || op.State == "applying") && !time.Now().Before(op.Expires) {
 		op.State = "expired"
 	}

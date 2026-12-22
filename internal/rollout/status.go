@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"raah-daro/internal/api"
 	"time"
 )
 
@@ -19,6 +20,7 @@ type Snapshot struct {
 }
 
 type SlotStatus struct {
+	Health   string     `json:"health,omitempty"`
 	Name     string     `json:"name"`
 	State    string     `json:"state"`
 	Version  string     `json:"version"`
@@ -57,6 +59,25 @@ func (g *gate) snapshot() Snapshot {
 	return view
 }
 
+// Probe outside the routing lock so a slow worker cannot delay admissions.
+func (g *gate) liveSnapshot(ctx context.Context) Snapshot {
+	v := g.snapshot()
+	ctx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
+	defer cancel()
+	for i := range v.Slots {
+		row := &v.Slots[i]
+		if row.State == "standby" || g.slots[i].dir == "" {
+			continue
+		}
+		row.Health = "UNKNOWN"
+		st, e := api.NewClient(api.SocketPath(g.slots[i].dir)).GetStatus(ctx)
+		if e == nil && st != nil && len(st.Profiles) == 1 && versionPattern.MatchString(string(st.Profiles[0].State)) {
+			row.Health = string(st.Profiles[0].State)
+		}
+	}
+	return v
+}
+
 // Queries must stay responsive while the only worker lifecycle loop is
 // probing a candidate. Bound both the number and lifetime of idle readers.
 func (g *gate) control(ctx context.Context, l net.Listener, requests chan<- net.Conn) error {
@@ -75,7 +96,7 @@ func (g *gate) control(ctx context.Context, l net.Listener, requests chan<- net.
 				if _, e := io.ReadFull(conn, op[:]); e == nil {
 					switch op[0] {
 					case 'Q':
-						_ = json.NewEncoder(conn).Encode(g.snapshot())
+						_ = json.NewEncoder(conn).Encode(g.liveSnapshot(ctx))
 					case 'S':
 						g.mu.Lock()
 						busy := g.checking

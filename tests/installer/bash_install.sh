@@ -25,6 +25,8 @@ cp "$root/SHA256SUMS" "$root/offline/"
 reject --offline "$root/offline/renamed" 2>"$root/error"
 grep -Fq 'Missing or ambiguous checksum for renamed' "$root/error"
 [[ ! -e $bin && ! -e $envfile && ! -e $root/etc/systemd/system/raah-daro.service ]]
+reject update --panel-confirm
+reject install --panel-confirm
 reject --sha256 "$(printf '%064d' 0)"
 [[ ! -e $bin ]]
 run

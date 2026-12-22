@@ -1,4 +1,4 @@
-# RC.2 · Graceful TCP updates on Linux
+# 2.0.3 · Graceful TCP updates on Linux
 
 ## When this works
 
@@ -25,7 +25,7 @@ identity, counters, credentials or application state across slots.
 
 ## Prepare in a disposable environment
 
-1. Install the RC.2 package using the matching root `install.sh`. Complete
+1. Install the 2.0.3 package using the matching root `install.sh`. Complete
    the two enrollments in independent data directories under
    `/var/lib/raah-daro/blue` and `/var/lib/raah-daro/green`. Give each directory
    to the raah-daro service user, restrict it to mode 0700 and keep keys private.
@@ -49,7 +49,7 @@ not negotiate TLS. Use `"check":"echo"` only for a raw byte echo application.
 Never send an echo challenge to an arbitrary backend. If neither check is
 appropriate, use standard installation mode.
 
-4. With raah-daro, its panel and bot stopped, use the RC.2 installer in a
+4. With raah-daro, its panel and bot stopped, use the 2.0.3 installer in a
    maintenance window. The regular daemon's extra arguments in daemon.env
    are not forwarded to workers. Do not use this mode if they are required.
 
@@ -67,9 +67,45 @@ workers may lack the health command. Use the explicit slot directory for tools
 that do not read the marker. Verify an application request via the stable
 port before moving traffic.
 
+## Setup and update center
+
+Use **G** in `rd` or the web panel's system section after enrollment. The
+wizard checks local files, identities and mapping compatibility. It does
+not create peers, change routing or start services. Review the generated
+JSON. Saving never overwrites an existing file. If the panel cannot write
+to /etc, download the JSON and have the administrator install it as above.
+A local check cannot verify that both peers reach the same backend.
+
+Use **U** in `rd`, `rd rollout status` or the panel to inspect the active
+slot, versions, open TCP streams, drain deadline and daemon profile health.
+The panel polls every three seconds. UNKNOWN means no usable profile reply.
+UP alone does not guarantee backend health. The switch also checks real traffic.
+These controls need the 2.0.3 supervisor. To replace an older supervisor,
+stop services during maintenance, disable graceful mode, install the current
+version and enable graceful mode again with the reviewed configuration.
+
+### Optional approval
+
+With the new supervisor active, stop the bot. For this mode only, the
+independent panel can stay running. Use a secure browser context and a
+management session, or use **U** locally. Set EXPECTED_SHA256 from a trusted
+source. Choose one command from the verified package directory, adjusting
+the architecture as needed.
+
+```bash
+sudo bash install.sh update --offline ./raah-daro-linux-amd64 --sha256 "$EXPECTED_SHA256" --panel-confirm
+sudo bash install.sh rollback --panel-confirm
+```
+
+Leave the installer running. Compare the target and digest before approving.
+Only one decision is accepted within 120 seconds. Rejection or timeout stops
+the operation. The installer needs runuser and retains control of the file
+and service. The panel cannot select an executable. Check the installer result
+and test a new request. Restart the separate panel later to load updated UI files.
+
 ## Update, rollback and diagnosis
 
-Use the RC.2 root installer for both operations. Keep the separate panel and
+Use the 2.0.3 root installer for both operations. Without `--panel-confirm`, keep the separate panel and
 bot services inactive during rollout. The legacy quick installer, earlier
 installer scripts, self-updaters and manual service restarts do not implement
 this handover protocol. Never change slot bindings during a switch.

@@ -41,7 +41,12 @@ rd test join 'RD-TEST1|...'      # Run on Kharej; live Reverse + Direct sync
 
 From a non-root account with administrator privileges, use `sudo rd`.
 
-### RC.2 operations
+### 2.0.3 operations
+
+Use **G** in `rd` to check existing Blue and Green profiles and prepare a
+[graceful rollout](docs/GRACEFUL_UPDATES.md). **U** opens the update center.
+The web panel also shows worker health, versions, open streams and pending
+approvals. See [capacity tests](docs/CAPACITY.md) for local load measurements.
 
 Use `rd health` or press **H** in `rd` for a read-only installation report.
 `rd health --json` returns exit code 0 when local checks pass, 1 when setup

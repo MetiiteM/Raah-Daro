@@ -1,6 +1,7 @@
 package tunnels
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -47,6 +48,11 @@ func validUsageState(s string) bool {
 func ReadUsageHistory(dir string) (UsageHistory, error) {
 	var h UsageHistory
 	path := filepath.Join(dir, usageFileName)
+	// Read the delta first. A checkpoint published in between supersedes it.
+	delta, err := readUsageDelta(path + ".delta")
+	if err != nil {
+		return h, err
+	}
 	st, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return UsageHistory{1, make(map[string][]UsageSample)}, nil
@@ -63,13 +69,28 @@ func ReadUsageHistory(dir string) (UsageHistory, error) {
 		return h, err
 	}
 	defer f.Close()
-	dec := json.NewDecoder(io.LimitReader(f, maxUsageFile+1))
+	hash := sha256.New()
+	dec := json.NewDecoder(io.TeeReader(io.LimitReader(f, maxUsageFile+1), hash))
 	if dec.Decode(&h) != nil || dec.Decode(new(any)) != io.EOF || h.Version != 1 || h.Profiles == nil || len(h.Profiles) > 128 {
 		return UsageHistory{}, invalid
 	}
+	for _, points := range h.Profiles {
+		if len(points) > maxUsagePoints {
+			return UsageHistory{}, invalid
+		}
+	}
+	if delta != nil && delta.Base == [32]byte(hash.Sum(nil)) {
+		for name, extra := range delta.Profiles {
+			base, ok := h.Profiles[name]
+			if !ok || len(base) > maxUsagePoints || len(extra) > maxUsagePoints {
+				return UsageHistory{}, invalid
+			}
+			h.Profiles[name] = append(base, extra...)
+		}
+	}
 	now := time.Now().UTC()
 	for name, points := range h.Profiles {
-		if len(points) > maxUsagePoints || name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "\r\n\t\x1b\x00") || len(strings.ToLower(name)) > 100 {
+		if len(points) > 2*maxUsagePoints || name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "\r\n\t\x1b\x00") || len(strings.ToLower(name)) > 100 {
 			return UsageHistory{}, invalid
 		}
 		var prev time.Time
@@ -108,12 +129,15 @@ type usageCursor struct {
 
 // Only Watch's single reconciliation loop owns this mutable state.
 type usageJournal struct {
-	path      string
-	history   UsageHistory
-	cursors   map[string]*usageCursor
-	lastWrite time.Time
-	dirty     bool
-	logf      func(string, ...any)
+	path       string
+	history    UsageHistory
+	cursors    map[string]*usageCursor
+	lastWrite  time.Time
+	checkpoint time.Time
+	delta      usageDelta
+	lastBytes  int64
+	dirty      bool
+	logf       func(string, ...any)
 }
 
 func openUsageJournal(dir string, logf func(string, ...any)) *usageJournal {
@@ -137,6 +161,7 @@ func (j *usageJournal) observe(rows []Status, active map[string]*instance, now t
 		if c == nil || c.peer != r.PeerID {
 			if c != nil {
 				delete(j.history.Profiles, name)
+				j.checkpoint = time.Time{}
 			}
 			c = &usageCursor{peer: r.PeerID}
 			j.cursors[name] = c
@@ -165,6 +190,7 @@ func (j *usageJournal) observe(rows []Status, active map[string]*instance, now t
 		if !seen[name] {
 			delete(j.history.Profiles, name)
 			delete(j.cursors, name)
+			j.checkpoint = time.Time{}
 			j.dirty = true
 		}
 	}
@@ -175,6 +201,7 @@ func (j *usageJournal) appendPoint(name string, c *usageCursor) {
 	p := c.pending
 	points := j.history.Profiles[name]
 	if len(points) > 0 && !p.At.After(points[len(points)-1].At) {
+		j.checkpoint = time.Time{}
 		// Discard an invalid future tail after a wall clock correction.
 		if last := points[len(points)-1]; last.At.Equal(p.At) {
 			p.RX += last.RX
@@ -184,6 +211,13 @@ func (j *usageJournal) appendPoint(name string, c *usageCursor) {
 		points = trimUsage(points, p.At.Add(-time.Nanosecond))
 	}
 	j.history.Profiles[name] = trimUsage(append(points, p), p.At)
+	if !j.checkpoint.IsZero() {
+		if len(points) == 0 || len(j.delta.Profiles[name]) >= maxUsagePoints {
+			j.checkpoint = time.Time{}
+		} else {
+			j.delta.Profiles[name] = append(j.delta.Profiles[name], p)
+		}
+	}
 	c.pending.RX, c.pending.TX, c.pending.Break = 0, 0, false
 	j.dirty = true
 }
@@ -194,15 +228,36 @@ func (j *usageJournal) save(now time.Time, force bool) {
 		return
 	}
 	j.lastWrite = now
-	data, err := json.Marshal(j.history)
+	full := force || j.checkpoint.IsZero() || now.Before(j.checkpoint) || now.Sub(j.checkpoint) >= 30*time.Minute
+	var data []byte
+	var err error
+	path := j.path
+	if !full {
+		data, err = json.Marshal(j.delta)
+		full = len(data) > maxDeltaBytes
+	}
+	if full {
+		data, err = json.Marshal(j.history)
+	} else {
+		path += ".delta"
+	}
 	if err == nil {
-		err = ReplaceFile(j.path, data)
+		err = ReplaceFile(path, data)
 	}
 	if err != nil {
 		if j.logf != nil {
 			j.logf("saving usage history: %v", err)
 		}
 		return
+	}
+	j.lastBytes = int64(len(data))
+	if full {
+		j.checkpoint = now
+		j.delta = usageDelta{sha256.Sum256(data), make(map[string][]UsageSample)}
+		// A leftover delta from an interrupted checkpoint cannot match the new digest.
+		if err := os.Remove(j.path + ".delta"); err != nil && !errors.Is(err, os.ErrNotExist) && j.logf != nil {
+			j.logf("removing usage delta: %v", err)
+		}
 	}
 	j.dirty = false
 }
@@ -214,4 +269,39 @@ func (j *usageJournal) finish() {
 		}
 	}
 	j.save(time.Now().UTC(), true)
+}
+
+const maxDeltaBytes = 1 << 20
+
+type usageDelta struct {
+	Base     [32]byte
+	Profiles map[string][]UsageSample
+}
+
+func readUsageDelta(path string) (*usageDelta, error) {
+	st, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	invalid := errors.New("invalid usage history delta")
+	if !st.Mode().IsRegular() || st.Size() > maxDeltaBytes {
+		return nil, invalid
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var d usageDelta
+	dec := json.NewDecoder(io.LimitReader(f, maxDeltaBytes+1))
+	if dec.Decode(&d) != nil || dec.Decode(new(any)) != io.EOF || d.Profiles == nil || len(d.Profiles) > 128 {
+		return nil, invalid
+	}
+	return &d, nil
 }

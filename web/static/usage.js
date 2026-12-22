@@ -34,7 +34,7 @@ export function summarize(samples,end,hours){
       if(down&&up)down.end=at;
       down=null;
     }else if(prev&&prev.up&&!down){
-      down={at,end:null};
+      down={at,end:null,lastHealthy:prev.at};
       outages.push(down);
     }
     prev={at,up};
@@ -53,6 +53,36 @@ export function liveSnapshot(feed,now){
   const last=Date.parse(result.samples.at(-1)?.at);
   if(!Number.isFinite(last)||observed-last>90000||last>observed+1000)throw Error("stale");
   return result;
+}
+
+// Only compare the latest event with one unambiguous, overlapping event.
+// The live clock tolerance also applies to each side's sampling interval.
+export function incidentOrder(a,b,live){
+  if(!a.count||!b.count)return "missing";
+  const x=a.outages.at(-1),y=b.outages.at(-1);
+  if(!x&&!y)return "none";
+  if(!x||!y||!x.end||!y.end)return "incomplete";
+  if(!live)return "unverified";
+  const slack=30000;
+  if(Math.min(x.end,y.end)-Math.max(x.at,y.at)<=slack)return "uncertain";
+  const ambiguous=(rows,other)=>rows.slice(0,-1).some(o=>
+    (o.end??o.at)+slack>=other.at&&o.at<=other.end+slack);
+  if(ambiguous(a.outages,y)||ambiguous(b.outages,x))return "uncertain";
+  if(x.at+slack<y.lastHealthy)return "local";
+  if(y.at+slack<x.lastHealthy)return "peer";
+  return "uncertain";
+}
+
+function incidentText(order,fa){
+  switch(order){
+    case "local":return fa("این گره زودتر قطعی را ثبت کرد. اطمینان متوسط.","This node reported the outage first. Moderate confidence.");
+    case "peer":return fa("گره دوم زودتر قطعی را ثبت کرد. اطمینان متوسط.","The peer reported the outage first. Moderate confidence.");
+    case "missing":return fa("برای یکی از گره‌ها داده‌ای در این بازه نداریم.","One node has no samples in this window.");
+    case "none":return fa("در این بازه شروع قطعی ثبت نشده است.","No outage onset recorded in this window.");
+    case "incomplete":return fa("ثبت قطعی و بازیابی در هر دو سمت کامل نیست. ترتیب نامشخص است.","Both nodes need a complete outage and recovery to infer order.");
+    case "unverified":return fa("ساعت گره در فایل قابل تأیید نیست. ترتیب نامشخص است.","File clock unverified. Order unknown.");
+    default:return fa("زمان‌بندی دو قطعی برای تعیین ترتیب کافی نیست. اطمینان پایین.","Timing cannot establish a clear order. Low confidence.");
+  }
 }
 
 export function usage({api,h,fa,t,action,field,select,fmtBytes,pair,monitor},box){
@@ -91,14 +121,24 @@ export function usage({api,h,fa,t,action,field,select,fmtBytes,pair,monitor},box
       });
       const stat=(title,value)=>h("div",{class:"tc-stat"},h("span",{text:title}),h("bdi",{dir:"ltr",text:value}));
       const changes=h("details",{},h("summary",{text:fa("قطعی‌های ثبت‌شده","Observed outages")+" · "+r.outages.length}),
-        ...r.outages.reverse().map(o=>h("div",{class:"diff-row"},date(o.at),
+        ...r.outages.slice().reverse().map(o=>h("div",{class:"diff-row"},date(o.at),
           o.end?date(o.end)+" · "+((o.end-o.at)/1000).toFixed(1)+" s":fa("پایان ثبت نشده","End unknown"))));
       return h("section",{class:"tunnel-card"},header,h("div",{class:"tc-stats"},
         stat(fa("دریافت","Received"),fmtBytes(r.rx)),stat(fa("ارسال","Sent"),fmtBytes(r.tx)),
         stat("RTT · P95",r.p95?r.p95.toFixed(1)+" ms":"—"),stat(fa("نمونه‌ها","Samples"),r.count)),
         graph,detail,changes,r.gaps?note(fa("وقفه در ثبت · ","Recording gaps · ")+r.gaps):null);
     });
-    chart.replaceChildren(note(date(list[0].start)+" — "+date(end)),cards.length===2?pair(...cards):cards[0],
+    const context=[note(date(list[0].start)+" — "+date(end))];
+    if(second){
+      const order=incidentOrder(list[0],list[1],!manual);
+      context.push(h("div",{},h("strong",{text:fa("آخرین قطعی · ","Latest outage · ")+incidentText(order,fa)})));
+      if(order==="local"||order==="peer"){
+        const seconds=Math.abs(list[0].outages.at(-1).at-list[1].outages.at(-1).at)/1000;
+        context.push(note(fa("فاصلهٔ ثبت دو رویداد ","Observed difference ")+seconds.toFixed(1)+
+          fa(" ثانیه است. ترتیب ثبت، علت قطعی را مشخص نمی‌کند."," s. Reporting order does not establish the cause.")));
+      }
+    }
+    chart.replaceChildren(...context,cards.length===2?pair(...cards):cards[0],
       note(fa("ستون‌ها مجموع ارسال و دریافت هستند. خاکستری یعنی داده نداریم. فاصله‌های ثبت‌نشده قطعی محسوب نمی‌شوند.",
       "Bars show total sent and received bytes. Grey means no data. Recording gaps do not count as outages.")));
   }

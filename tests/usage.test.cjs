@@ -16,6 +16,22 @@ test("live comparison rejects old feeds, malformed timestamps and clock drift",a
   assert.throws(()=>liveSnapshot({...data,samples:[]},now),/stale/);
 });
 const point=(s,state="UP",gap=false)=>({at:at(s),rx:10,tx:5,rtt:30,state,break:gap});
+test("order requires overlapping recoveries and disjoint onset intervals beyond clock tolerance",async()=>{
+  const {summarize,incidentOrder}=await mod;
+  const series=(...points)=>summarize(points,Date.parse(at(300)),1);
+  const first=series(point(0),point(10,"DOWN"),point(70,"DOWN"),point(120));
+  const later=series(point(0),point(45),point(55,"DOWN"),point(110));
+  assert.equal(incidentOrder(first,later,true),"local");
+  assert.equal(incidentOrder(later,first,true),"peer");
+  assert.equal(incidentOrder(first,later,false),"unverified");
+  assert.equal(incidentOrder(first,first,true),"uncertain");
+  assert.equal(incidentOrder(first,series(point(40),point(55,"DOWN"),point(110)),true),"uncertain");
+  assert.equal(incidentOrder(first,series(point(140),point(150,"DOWN"),point(205)),true),"uncertain");
+  assert.equal(incidentOrder(first,series(point(45),point(55,"DOWN"),point(110,"UP",true)),true),"incomplete");
+  assert.equal(incidentOrder(first,series(point(45),point(55,"DOWN")),true),"incomplete");
+  assert.equal(incidentOrder(first,series(),true),"missing");
+  assert.equal(incidentOrder(first,series(point(5),point(15,"DOWN"),point(30),point(45),point(55,"DOWN"),point(110)),true),"uncertain");
+});
 test("history distinguishes outages from gaps, restarts and manual stops",async()=>{
   const {summarize}=await mod;
   const samples=[point(0),point(20,"DOWN"),point(42),point(60,"OFF"),point(100),point(200,"DOWN"),point(201),point(210,"WAITING",true),point(220)];

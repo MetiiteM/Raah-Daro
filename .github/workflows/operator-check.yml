@@ -30,3 +30,55 @@ jobs:
       - run: node --input-type=module --check < web/static/system.js
       - run: go test -mod=vendor -race ./web ./internal/panel ./internal/menu ./internal/bot ./internal/backup ./internal/tunnels
       - run: make check
+
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: GOPROXY=off make build
+      - name: Run paired daemons under traffic
+        run: |
+          set -eo pipefail
+          python3 -B tests/e2e/daemon_soak.py bin/raah-daro --seconds 900 | tee "$RUNNER_TEMP/traffic"
+          echo "::notice title=Daemon metrics::$(tail -1 "$RUNNER_TEMP/traffic")"
+
+  systemd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOPROXY: 'off'
+      CGO_ENABLED: '0'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Reproduce and verify the original RC.1 Linux payload
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/rehearsal"
+          mkdir -p "$work"/{candidate,previous}
+          git archive a6ce4811a2006c3d4b989434076fa3bdd9862084 | tar -x -C "$work/candidate"
+          git archive bb04be1e425247d31dd9631263201caca545f236 | tar -x -C "$work/previous"
+          cd "$work"
+          cp candidate/install.sh .
+          (cd previous && go build -mod=vendor -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=v2.0.2" -o ../base ./cmd/raah-daro)
+          (cd candidate && go build -mod=vendor -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=v2.0.3-rc.1 -X main.Commit=a6ce481 -X main.BuildDate=2026-12-22T11:43:49Z" -o ../rc ./cmd/raah-daro)
+          echo "09c655d3b2208267dc79447bc3df6607d5f12864f49e6e145d41e854982e0937  rc" | sha256sum -c -
+          echo "ad37f0fd994c08cb4f8ae1c131848545884bc4f5a8ed1a1991504a68550cc15f  install.sh" | sha256sum -c -
+      - name: Exercise fresh install, upgrade and rollback under systemd
+        env:
+          RD_LAB_RUNNER: ${{ runner.environment }}
+        run: python3 -B tests/e2e/systemd_lab.py "$RUNNER_TEMP/rehearsal"

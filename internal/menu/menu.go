@@ -107,7 +107,7 @@ func (m *Menu) Run(ctx context.Context) error {
 		m.renderItem("3", "Manage", "Tunnels, tests, panel, diagnostics and system")
 		m.renderItem("0", "Exit", "")
 		m.println()
-		m.println(m.p().muted("  Number + Enter   ? Help   q Quit"))
+		m.println(m.p().muted("  D Dashboard   ? Help   q Quit"))
 
 		if flash != "" {
 			m.warn(flash)
@@ -134,6 +134,8 @@ func (m *Menu) Run(ctx context.Context) error {
 			exitEOF = m.runSetupKharej(ctx)
 		case "3":
 			exitEOF = m.runManage(ctx)
+		case "d":
+			exitEOF = m.runDashboard(ctx)
 		case "0", "q", "quit", "exit":
 			m.info("Goodbye.")
 			return nil

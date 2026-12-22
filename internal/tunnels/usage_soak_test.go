@@ -96,7 +96,7 @@ func TestUsageResourceSoak(t *testing.T) {
 			st, err := os.Stat(j.path)
 			must(t, err)
 			writes++
-			written += st.Size()
+			written += j.lastBytes
 			peak = max(peak, st.Size())
 		}
 		if steps%10 == 0 && !j.dirty {

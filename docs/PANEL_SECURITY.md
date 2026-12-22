@@ -59,3 +59,21 @@ Keep a working sign-in method before removing a device. The page hides removal o
 ## Maintenance
 
 The browser imports `web/static/security.js` on demand. It is embedded in the binary separately from the dashboard bundle. Rebuild the main bundle with `go run -mod=vendor ./scripts/build-web.go` after changing the files under `web/src/js`. Run `node --test tests/security-ui.test.cjs` and `go test -mod=vendor ./web ./internal/panel` to check the UI and server contracts.
+
+## Usage history and peer comparison
+
+Open **Monitor → History and comparison** to select a local tunnel and a 1, 6 or 24 hour window.
+The authenticated `GET /api/v1/usage?name=<profile>` endpoint reads one profile at a time.
+The terminal exposes the same local data under Manage, option 8, with UTC timestamps.
+
+The daemon records interval RX/TX bytes, observed state changes and available RTT/loss
+samples in `usage-history.json` under its data directory. It samples about once a minute
+and on transitions. The file is replaced atomically with mode 0600. Retention is at most
+24 hours and 1,800 samples per profile. A restart, counter reset or observation gap over
+90 seconds breaks continuity. Missing observations do not prove an outage. These counters
+describe observed traffic and are not a billing ledger or a client availability probe.
+
+Export a JSON snapshot on the other node and open it in the local comparison view.
+The browser compares both series over the same time window without uploading the imported
+file. Check both clocks first. Exported samples omit profile names and addresses but still
+reveal activity times, traffic volumes and health. Treat the file as sensitive.

@@ -97,12 +97,10 @@ export async function diagnostics({api,h,fa,t,action,badge,pair,switchView,rende
     const level=checkLevel(c.status);
     const name=Object.hasOwn(names,c.name)?fa(...names[c.name]):c.name;
     const hint=fa(c.suggestion_fa,c.suggestion)||c.suggestion;
-    let summary=c.summary;
-    if(summary?.startsWith("stores valid, but 0 paired peers configured")) summary=fa("فایل‌ها معتبرند اما هنوز همتایی ثبت نشده است.",summary);
-    if(summary==="tunnels.yaml has 0 configured tunnels") summary=fa("هنوز تونلی در تنظیمات ثبت نشده است.",summary);
-    if(summary==="daemon stopped or socket unavailable") summary=fa("دیمون متوقف است یا سوکت آن در دسترس نیست.",summary);
+    const summary=fa(persianSummary(c.summary),c.summary);
+    const original=summary!==c.summary?h("details",{},text("summary","جزئیات فنی"),h("div",{dir:"ltr",text:c.summary})):null;
     const item=h("div",{class:"diag-check"},row(status(level),title(name)),
-      h("div",{dir:"auto",text:summary}),hint&&note(fa("پیشنهاد · ","Next step · ")+hint));
+      h("div",{dir:"auto",text:summary}),original,hint&&note(fa("پیشنهاد · ","Next step · ")+hint));
     (level==="PASS"||level==="INFO"?rest:problems).push(item);
   }
   const results=card(title(fa("نتیجهٔ بررسی‌ها","Check results")),...problems,
@@ -126,4 +124,28 @@ export async function diagnostics({api,h,fa,t,action,badge,pair,switchView,rende
   box.replaceChildren(h("div",{class:"form-stack"},pair(stats,logCard),tools,
     note(fa("گزارش اشتراکی فقط شامل نتیجهٔ بررسی‌ها، تعداد لاگ‌ها و مدت قطعی‌هاست.","Shared reports contain only check outcomes, log counts and outage durations.")),
     list,checks.length?results:null));
+}
+
+const translations=[
+  ["stores valid, but 0 paired peers configured","فایل‌ها معتبرند اما هنوز همتایی ثبت نشده است."],
+  ["tunnels.yaml has 0 configured tunnels","هنوز تونلی در تنظیمات ثبت نشده است."],
+  ["daemon stopped or socket unavailable","دیمون متوقف است یا سوکت آن در دسترس نیست."],
+  ["unable to read RLIMIT_NOFILE","خواندن سقف فایل‌های باز ممکن نشد."],
+  ["open file descriptor soft limit is low","سقف فایل‌های باز پایین است. مقدار پیشنهادی حداقل ۶۵۵۳۶ است."],
+  ["open file descriptor limit sufficient","سقف فایل‌های باز کافی است."],
+  ["unable to inspect disk space","بررسی فضای دیسک ممکن نشد."],
+  ["critically low free disk space","فضای دیسک در آستانهٔ اتمام است."],
+  ["low free disk space","فضای آزاد دیسک کم است."],
+  ["disk space healthy","فضای آزاد دیسک کافی است."],
+  ["system clock appears severely skewed","خطای ساعت سیستم می‌تواند اعتبار گواهی و کد اتصال را مختل کند."],
+  ["system clock reports NTP not synchronized","ساعت با NTP همگام نیست. زمان اعتبار کد اتصال را بررسی کنید."],
+  ["UTC clock appears healthy and NTP synchronized","ساعت سیستم با NTP همگام است."],
+  ["UTC clock synchronized via NTP","ساعت سیستم با NTP همگام است."],
+  ["UTC clock sanity check passed","بررسی اولیهٔ ساعت سیستم موفق بود."],
+  ["kernel TCP congestion settings unavailable","تنظیمات کنترل ازدحام TCP در دسترس نیست."],
+  ["TCP congestion control is BBR","کنترل ازدحام TCP روی BBR تنظیم شده است."],
+  ["current TCP congestion control is ","الگوریتم کنترل ازدحام TCP را در جزئیات ببینید. تنظیمات تغییر نکرده‌اند."]
+];
+export function persianSummary(value){
+  return translations.find(([prefix])=>typeof value==="string"&&value.startsWith(prefix))?.[1]??value;
 }

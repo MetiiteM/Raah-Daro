@@ -125,6 +125,12 @@ def run(binary, tmp, stack):
         target="UP" if enabled else "OFF"
         wait("profile "+target,lambda:left.live().get("state")==target)
     wait("peer reconnected",lambda:right.live().get("state")=="UP")
+    def transition_recorded():
+        samples = left.call("usage?name=lab")["samples"] or []
+        states = [s["state"] for s in samples]
+        return "OFF" in states and states[-1] == "UP"
+    wait("persisted profile transitions", transition_recorded)
+    assert all(s["state"]!="OFF" for s in right.call("usage?name=lab")["samples"])
     draft={"name":"spare","direction":"reverse","endpoint":port(),"enabled":False}
     assert left.call("tunnels?dry_run=true",draft)["dry_run"]
     left.call("tunnels",draft)

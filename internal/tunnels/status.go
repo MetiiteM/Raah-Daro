@@ -58,6 +58,7 @@ type Monitor struct {
 	// Owned by the single reconciliation loop.
 	quotaDir string
 	counters map[string]*counter
+	usageLog *usageJournal
 	store    journal
 	mu       sync.RWMutex
 	rows     []Status
@@ -275,4 +276,7 @@ func (g *group) sample(f File, now time.Time) {
 	m.mu.Lock()
 	m.rows = rows
 	m.mu.Unlock()
+	if m.usageLog != nil && f.Tunnels != nil {
+		m.usageLog.observe(rows, g.active, now)
+	}
 }

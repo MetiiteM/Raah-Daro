@@ -32,3 +32,11 @@ test("reports discard untrusted strings and preserve unavailable data",async()=>
   assert.equal(report.outages[0].duration_ms,3000);
   assert.deepEqual(supportReport(null,null,null),{overall:"UNKNOWN",checks:null,outages:null,log_counts:null});
 });
+
+test("diagnostic summaries distinguish critical disk warnings and preserve unknown messages",async()=>{
+  const {persianSummary}=await mod;
+  assert.match(persianSummary("critically low free disk space on / (1 MB available)"),/اتمام/);
+  assert.match(persianSummary("disk space healthy on /"),/کافی/);
+  assert.equal(persianSummary("unknown disk condition"),"unknown disk condition");
+  assert.equal(persianSummary(null),null);
+});

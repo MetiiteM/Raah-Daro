@@ -590,6 +590,7 @@ func (s *Server) buildMux() *http.ServeMux {
 
 	// Clean v2 API routes: tunnels CRUD, setup links, dual-sync connection test & SSE stream
 	mux.HandleFunc("/api/v1/tunnels", s.handleTunnelsCollection)
+	mux.HandleFunc("/api/v1/usage", s.handleReadOnlyAPI(s.usageHistory))
 	mux.HandleFunc("/api/v1/tunnels/import", s.handleControlAPI(s.importTunnelLinkV2))
 	mux.HandleFunc("/api/v1/tunnels/quota", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {

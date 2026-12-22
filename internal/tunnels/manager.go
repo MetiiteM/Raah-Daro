@@ -285,6 +285,13 @@ func Watch(ctx context.Context, monitor *Monitor, path string, id *identity.Iden
 func (g *group) watch(ctx context.Context, path string, ticks <-chan time.Time) {
 	if g.monitor != nil {
 		g.monitor.quotaDir = filepath.Dir(path)
+		g.monitor.usageLog = openUsageJournal(g.monitor.quotaDir, g.logf)
+		defer func() {
+			if j := g.monitor.usageLog; j != nil {
+				j.finish()
+				g.monitor.usageLog = nil
+			}
+		}()
 	}
 	defer g.flushUsage()
 	defer func() {

@@ -806,7 +806,14 @@ else {request++;refresh.disabled=false;stamp.textContent=fa("متوقف شد","P
 const refresh = action(t("refresh"),load,"ghost",false);
 root.append(pair(field(fa("منبع","Source"),source),field(fa("شدت","Severity"),level)),
 search,h("div",{class:"view-toolbar"},h("div",{class:"btn-row"},pause,refresh,
-action(t("tab_doctor"),()=>$("qa-run-doctor").click(),"ghost",false)),stamp),feed);
+action(t("tab_doctor"),()=>$("qa-run-doctor").click(),"ghost",false),
+action(fa("تاریخچه و مقایسه","History & comparison"),async()=>{
+stopMonitor();
+const box=h("div",{text:"…"});
+root.append(box);
+try{await (await import("./usage.js")).usage({api,h,fa,t,action,field,select,fmtBytes,pair,monitor},box);}
+catch(e){box.textContent=e.message;}
+},"amber",false)),stamp),feed);
 let rows=[], paused=false, request=0;
 function paint() {
 const list=rows.filter(r=>(!level.selectedIndex || level.value===r.level) &&

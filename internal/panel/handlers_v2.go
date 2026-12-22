@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -21,6 +22,27 @@ import (
 	"raah-daro/internal/transport"
 	"raah-daro/internal/tunnels"
 )
+
+func (s *Server) usageHistory(_ context.Context, r *http.Request) (any, error) {
+	if s.cfg.DataDir == "" {
+		return nil, errors.New("usage history unavailable")
+	}
+	data, err := tunnels.ReadUsageHistory(s.cfg.DataDir)
+	if err != nil {
+		return nil, errors.New("cannot read usage history")
+	}
+	// Return only one profile per request, even on large installations.
+	names := make([]string, 0, len(data.Profiles))
+	for name := range data.Profiles {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	name := r.URL.Query().Get("name")
+	if name == "" && len(names) > 0 {
+		name = names[0]
+	}
+	return map[string]any{"names": names, "name": name, "samples": data.Profiles[name], "observed_at": time.Now().UTC()}, nil
+}
 
 // TunnelView merges a tunnels.yaml profile with live runtime telemetry from the daemon.
 type TunnelView struct {

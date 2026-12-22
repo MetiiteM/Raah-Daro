@@ -56,6 +56,7 @@ jobs:
           LAB: ${{ runner.environment }}
         run: |
           set -euo pipefail
+          trap 'echo "::error::Public install check failed at line $LINENO"' ERR
           test "$LAB" = github-hosted
           test ! -e /usr/local/bin/raah-daro
           test ! -e /etc/raah-daro
@@ -70,7 +71,7 @@ jobs:
           done
           sudo bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/MetiiteM/Raah-Daro/main/install.sh)'
           test "$(readlink -f /usr/local/bin/rd)" = /usr/local/bin/raah-daro
-          test -f /etc/raah-daro/daemon.env
+          sudo test -f /etc/raah-daro/daemon.env
           test "$(systemctl show raah-daro.service -p User --value)" = raah-daro
           info=$(sudo /usr/local/bin/rd version --json)
           printf '%s\n' "$info"

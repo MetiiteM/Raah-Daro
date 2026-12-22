@@ -2,7 +2,12 @@
 
 All notable changes to Raah-Daro are documented in this file.
 
-## Unreleased
+## v2.0.3
+
+- Add optional Blue/Green TCP ingress, live worker health, bounded drain and a health gate for upgrade and rollback. Existing installations keep their regular service until an operator explicitly changes mode.
+- Add setup and update controls in the panel and terminal. A staged installer operation can request one short-lived approval.
+- Use two sessions by default for supervised direct TCP/TLS balance profiles. Preserve explicit pool settings. Named TCP/TLS profiles support negotiated resume on compatible peers. Resume is optional and can reduce bulk throughput.
+- Verify both Linux architectures, release manifests and installer contents before publication. The release build uses the commit timestamp.
 
 - Doctor now reports per-profile health in the CLI, daemon API and web panel. It distinguishes incomplete pairing, quota pauses, disabled profiles, stale samples and remote-only mappings. The requesting client reports version differences with the daemon.
 - Status and periodic summaries display named tunnel counts separately from legacy path-manager counters. The panel lists failures first and shows localized hints.

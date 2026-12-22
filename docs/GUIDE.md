@@ -39,7 +39,7 @@ Release versions follow git tags (e.g. `v0.8.1`), with the root [VERSION](../VER
 
 ## Installation
 
-Use the [Bash installer](../install.sh) from the current source tree. The public one-liner is in the [README](../README.md#quick-start). The original v1.0.0-rc.2 release predates this installer. Use the current script with that release's binary and checksums.
+Use the [Bash installer](../install.sh) from the current source tree. The public one-liner is in the [README](../README.md#quick-start). Use a matching installer and binary from the same verified release.
 
 For a private repository, copy the script from an authenticated checkout to the server. Run these commands in a root Bash shell with a short-lived, read-only Contents token. The token is passed only to the installer.
 
@@ -55,7 +55,7 @@ The installer creates the service account, state directory, environment file, an
 
 ### Maintenance
 
-Back up the node and plan for a daemon restart before upgrading. Updates restart an active daemon and leave an inactive one stopped. A successful restart command alone does not establish end-to-end connectivity. Check the node and traffic after updating. Restart optional standalone services separately if needed.
+For [supervised ingress](GRACEFUL_UPDATES.md), follow its dedicated procedure. In regular mode, back up the node and plan for a daemon restart before upgrading. Updates restart an active daemon and leave an inactive one stopped. A successful restart command alone does not establish end-to-end connectivity. Check the node and traffic after updating. Restart optional standalone services separately if needed.
 
 ```bash
 sudo bash install.sh update
@@ -97,7 +97,7 @@ Hybrid routing is opt-in. It uses the same immediate failure handling as
 for the primary to stay UP with fresh bidirectional probe evidence for
 `recovery.warmup_duration`. Existing per-flow stream-open fallback still applies.
 
-Experimental TCP resumption is enabled with `raah-daro daemon --resume-tcp`
+For [named tunnels](TUNNELS.md#tcp-resume), use TCP/TLS only. For legacy mappings, experimental TCP resumption is enabled with `raah-daro daemon --resume-tcp`
 on both paired nodes. It negotiates on TCP/TLS and WSS and leaves the existing
 forwarding protocol in use with older peers. A detached TCP mapping can
 reattach to the same peer for up to 30 seconds while both application sockets

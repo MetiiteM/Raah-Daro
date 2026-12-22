@@ -184,6 +184,27 @@ The latest 48 protocol observations per peer persist in link-history.json for up
 
 Fine tune overrides the preset. Pool size is 1 through 16. Match the receiving capacity on the remote end. FEC and fixed-rate pacing default to disabled for every preset. FEC groups 2 through 16 apply only to UDP Obfuscated. Fixed-rate pacing applies only to QUIC-based transports. The fixed-rate setting does not replace the aggregate payload limit. No preset selects a workload or creates a tunnel.
 
-### RC.2 additional profiles
+## TCP Resume
+
+Named TCP/TLS profiles can negotiate stream recovery when both peers support
+it. Ordinary daemons default to off. For an isolated test, add `--resume-tcp`
+to the **existing** daemon arguments on both endpoints. For a standard unit
+installed by the root script, preserve all other values in `RAAH_DARO_ARGS`
+in `/etc/raah-daro/daemon.env`. Applying changed arguments requires restarting
+the relevant daemon during maintenance. Remove that flag to opt out.
+
+A [supervised direct worker](GRACEFUL_UPDATES.md#tcp-session-isolation)
+already advertises support. The opposite daemon must opt in. Mixed UDP and
+L3 profiles do not participate. No YAML resume flag is required. Use
+`fine_tune: {pool_size: 2}` on a direct profile to keep a second session
+available. Explicit pool sizes override the supervised default.
+
+Resume keeps one unacknowledged frame per direction. Throughput depends
+on frame size, latency and loss. Compare download and upload separately
+with identical payloads, concurrency and session counts. Prefer ordinary
+forwarding when bulk speed matters more than session recovery. An outage
+affecting every session can still interrupt applications.
+
+## Additional profiles
 
 The same direction and peer checks apply to `wg-udp` and `dnstt`. DNS is emergency-only and requires an explicit endpoint. `asymmetric-quic` accepts a unicast IPv4 endpoint with no URL options, requires an enrolled IPv4 peer and does not enable source overrides. See [carrier and test matrix](CHANGELOG_V7_ADDON_PROTOCOLS.md).

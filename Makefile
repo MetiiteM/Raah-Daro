@@ -110,6 +110,8 @@ test-quic-patch: check-quic-patch
 	GOTOOLCHAIN=$(GOTOOLCHAIN) go test $(GOFLAGS) github.com/quic-go/quic-go/internal/congestion github.com/quic-go/quic-go
 
 .PHONY: release test-installer
+# Match the build exercised by the isolated systemd rehearsal.
+release: BUILD_DATE = $(shell git show -s --format=%ct HEAD 2>/dev/null || echo unknown)
 release: check-quic-patch
 	@mkdir -p "$(DIST_DIR)"
 	@set -eu; for arch in amd64 arm64; do \

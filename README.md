@@ -1,4 +1,4 @@
-# Raah-Daro v2.0
+# Raah-Daro v2.0.3
 
 Encrypted server-to-server tunnels with Ed25519 mutual TLS 1.3, direct and reverse connections, ten transports, optional L3 TUN, a terminal menu and a self-hosted web panel.
 
@@ -47,6 +47,11 @@ Use **G** in `rd` to check existing Blue and Green profiles and prepare a
 [graceful rollout](docs/GRACEFUL_UPDATES.md). **U** opens the update center.
 The web panel also shows worker health, versions, open streams and pending
 approvals. See [capacity tests](docs/CAPACITY.md) for local load measurements.
+
+For bulk transfers, start with TCP Resume disabled. For long-lived connections
+on unstable links, test [negotiated Resume](docs/TUNNELS.md#tcp-resume)
+on both endpoints. It needs a surviving session to recover a stalled stream
+and can substantially reduce single-stream throughput.
 
 Use `rd health` or press **H** in `rd` for a read-only installation report.
 `rd health --json` returns exit code 0 when local checks pass, 1 when setup
@@ -165,7 +170,10 @@ This updates one pending peer reference and saves the previous YAML as `tunnels.
 
 ## Updating an existing installation
 
-The root `install.sh` update and rollback commands restart active Raah-Daro units using the managed executable. Allow for a brief interruption. Three consecutive process checks verify a stable PID and the executable on disk. If recovery fails, inspect systemd before retrying. Check tunnel status separately after an upgrade.
+In regular mode, the root `install.sh` update and rollback commands restart active Raah-Daro units using the managed executable. Allow for a brief interruption. Three consecutive process checks verify a stable PID and the executable on disk. If recovery fails, inspect systemd before retrying. Check tunnel status separately after an upgrade.
+
+For a prepared supervised installation, follow the [Graceful update procedure](docs/GRACEFUL_UPDATES.md#update-rollback-and-diagnosis).
+Rollback swaps the binary only. Back up configurations and state separately.
 
 ## Building from source
 

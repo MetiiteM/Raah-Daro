@@ -27,6 +27,7 @@ jobs:
       - name: Verify offline install, upgrade and rollback
         run: |
           make test-installer
+          bash tests/installer/release_assets.sh
           bash tests/installer/upgrade.sh
       - run: node --check web/static/app.js
       - run: node --test tests/monitor.test.cjs tests/security-ui.test.cjs tests/diagnostics.test.cjs tests/panel-ux.test.cjs tests/usage.test.cjs tests/rollout.test.cjs

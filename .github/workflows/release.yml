@@ -25,10 +25,11 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          bash tests/installer/bash_install.sh
-          go test -mod=vendor -race ./internal/... ./cmd/...
+          bash -n install.sh
+          bash install.sh --help >/dev/null
           make check
           make test-installer
+          bash tests/installer/release_assets.sh
       - name: Publish release assets
         if: github.ref_type == 'tag'
         env:
@@ -37,4 +38,4 @@ jobs:
           flags=()
           if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes "${flags[@]}" \
-            dist/raah-daro-linux-amd64 dist/raah-daro-linux-arm64 dist/SHA256SUMS dist/quick-install.sh install.sh
+            dist/raah-daro-linux-amd64 dist/raah-daro-linux-arm64 dist/SHA256SUMS dist/quick-install.sh dist/install.sh

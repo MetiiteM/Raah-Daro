@@ -32,6 +32,14 @@ reject --sha256 "$(printf '%064d' 0)"
 run
 [[ $("$bin") == first && -L $root/usr/local/bin/rd ]]
 echo retained > "$envfile"
+# Failed offline verification must leave the installed binary, predecessor and config intact.
+cp "$root/next" "$root/offline/raah-daro-linux-amd64"
+reject update --offline "$root/offline/raah-daro-linux-amd64" 2>"$root/error"
+grep -Fq 'SHA-256 mismatch' "$root/error"
+cat "$root/SHA256SUMS" >> "$root/offline/SHA256SUMS"
+reject update --offline "$root/offline/raah-daro-linux-amd64" 2>"$root/error"
+grep -Fq 'Missing or ambiguous checksum' "$root/error"
+[[ $("$bin") == first && ! -e $bin.prev && $(cat "$envfile") == retained ]]
 reject install 2>"$root/error"
 grep -Fq 'Run rd to open the menu' "$root/error"
 [[ $("$bin") == first && $(cat "$envfile") == retained ]]

@@ -14,6 +14,13 @@ func isRunningAsRoot() bool {
 	return os.Geteuid() == 0
 }
 
+func preserveAlertOwner(f *os.File, source os.FileInfo) error {
+	if st, ok := source.Sys().(*syscall.Stat_t); ok && isRunningAsRoot() {
+		return f.Chown(int(st.Uid), int(st.Gid))
+	}
+	return nil
+}
+
 // SyncDataDirOwner preserves non-root dataDir ownership (e.g. raah-daro:raah-daro)
 // whenever CLI or menu runs as root so systemd services can keep reading/writing state safely.
 func SyncDataDirOwner(dataDir string, extraPaths ...string) {

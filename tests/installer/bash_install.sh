@@ -17,12 +17,22 @@ JSON
   sed 's/"prerelease":false/"prerelease":true/' "$root/stable"
   echo ']'
 } > "$root/releases"
+mkdir "$root/offline"
+cp "$root/asset" "$root/offline/renamed"
+reject --offline "$root/offline/renamed" 2>"$root/error"
+grep -Fq 'Place SHA256SUMS beside' "$root/error"
+cp "$root/SHA256SUMS" "$root/offline/"
+reject --offline "$root/offline/renamed" 2>"$root/error"
+grep -Fq 'Missing or ambiguous checksum for renamed' "$root/error"
+[[ ! -e $bin && ! -e $envfile && ! -e $root/etc/systemd/system/raah-daro.service ]]
 reject --sha256 "$(printf '%064d' 0)"
 [[ ! -e $bin ]]
 run
 [[ $("$bin") == first && -L $root/usr/local/bin/rd ]]
 echo retained > "$envfile"
-reject install
+reject install 2>"$root/error"
+grep -Fq 'Run rd to open the menu' "$root/error"
+[[ $("$bin") == first && $(cat "$envfile") == retained ]]
 sum=$(sha256sum "$root/next")
 run update --offline "$root/next" --sha256 "${sum%% *}"
 [[ $("$bin") == second ]]

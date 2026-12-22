@@ -23,10 +23,10 @@ jobs:
           python3 tests/e2e/panel_pair.py bin/raah-daro
       - name: Verify offline install, upgrade and rollback
         run: |
-          bash tests/installer/bash_install.sh
+          make test-installer
           bash tests/installer/upgrade.sh
       - run: node --check web/static/app.js
       - run: node --test tests/monitor.test.cjs tests/security-ui.test.cjs tests/diagnostics.test.cjs tests/panel-ux.test.cjs tests/usage.test.cjs
       - run: node --input-type=module --check < web/static/system.js
-      - run: go test -mod=vendor -race ./web ./internal/panel ./internal/menu ./internal/bot ./internal/backup
+      - run: go test -mod=vendor -race ./web ./internal/panel ./internal/menu ./internal/bot ./internal/backup ./internal/tunnels
       - run: make check

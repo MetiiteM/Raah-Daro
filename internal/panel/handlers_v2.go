@@ -41,7 +41,8 @@ func (s *Server) usageHistory(_ context.Context, r *http.Request) (any, error) {
 	if name == "" && len(names) > 0 {
 		name = names[0]
 	}
-	return map[string]any{"names": names, "name": name, "samples": data.Profiles[name], "observed_at": time.Now().UTC()}, nil
+	local, _, _ := s.usageSource()
+	return map[string]any{"peer_available": local != "" && name == local, "names": names, "name": name, "samples": data.Profiles[name], "observed_at": time.Now().UTC()}, nil
 }
 
 // TunnelView merges a tunnels.yaml profile with live runtime telemetry from the daemon.

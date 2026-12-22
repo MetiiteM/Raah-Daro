@@ -77,3 +77,47 @@ Export a JSON snapshot on the other node and open it in the local comparison vie
 The browser compares both series over the same time window without uploading the imported
 file. Check both clocks first. Exported samples omit profile names and addresses but still
 reveal activity times, traffic volumes and health. Treat the file as sensitive.
+
+### Automatic peer comparison (optional)
+
+Use a separate, random 32-byte secret encoded as 64 hexadecimal characters. Never
+reuse an administrator token or a pairing key. Set these variables in the respective
+**panel** services' protected environments (not the daemon or a browser). Replace
+all placeholders and restart the panels when ready.
+
+On the node sharing one named profile, set:
+
+```sh
+RAAH_DARO_USAGE_SHARE_PROFILE=remote-profile
+RAAH_DARO_USAGE_SHARE_KEY=<dedicated-secret>
+```
+
+On the authenticated panel showing the comparison, set:
+
+```sh
+RAAH_DARO_USAGE_LOCAL_PROFILE=local-profile
+RAAH_DARO_USAGE_PEER_URL=https://peer.example/panel/
+RAAH_DARO_USAGE_PEER_KEY=<same-dedicated-secret>
+```
+
+Use the peer panel's exact base URL with a trusted certificate. HTTP is accepted
+only for literal loopback addresses in a local lab. The client does not follow
+redirects or use proxy environment variables. The feed at `GET /api/v1/usage/feed`
+accepts only its dedicated bearer token. This grants access to the selected
+profile's time series even without a panel session. Keep that endpoint behind TLS
+and restrict access to the management network. Unset the share key and restart
+the sharing panel to revoke access. Changing the selected profile requires a restart.
+
+Open Monitor → History & comparison and select the local profile. While visible,
+the browser checks both snapshots every 30 seconds through its own panel. It
+rejects a peer clock difference over 30 seconds or a latest peer sample older
+than 90 seconds. Pausing or importing a file stops the automatic checks. The
+charts share a time axis and scale. Align the two profiles yourself; names need
+not match. These are observations, not proof of which host caused an outage.
+
+### Terminal alert preferences
+
+In `rd`, open Manage → 9 to view Telegram delivery settings, change the event
+filters or adjust the cooldown (1–86400 seconds). Confirm the save, then restart
+the bot separately to apply it. Protect the backup as carefully as the original
+because it may contain the bot credential.

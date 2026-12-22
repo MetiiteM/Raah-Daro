@@ -37,10 +37,11 @@ func (m *Menu) runManage(ctx context.Context) bool {
 		m.renderItem("6", "Backup & Restore", "Create or restore encrypted .rdbak archive")
 		m.renderItem("7", "System", "BBR/sysctl · Xray sync · rd migrate · Logs · Service")
 		m.renderItem("8", "Usage history", "Read-only · Traffic totals, state changes and gaps")
+		m.renderItem("9", "Telegram alerts", "Mute events · Cooldown · Pending alerts")
 		m.renderItem("0", "Back", "")
 		m.println()
 
-		c, err := m.promptLine("Select [0-8]", "0")
+		c, err := m.promptLine("Select [0-9]", "0")
 		if err != nil {
 			return m.handleErr(err)
 		}
@@ -77,6 +78,10 @@ func (m *Menu) runManage(ctx context.Context) bool {
 			}
 		case "8":
 			if m.manageHistory() {
+				return true
+			}
+		case "9":
+			if m.manageAlerts() {
 				return true
 			}
 		}

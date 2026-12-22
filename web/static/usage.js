@@ -46,6 +46,15 @@ export function summarize(samples,end,hours){
   return {rx,tx,buckets,start,step,count,gaps,outages,p95:delays[Math.ceil(.95*delays.length)-1]};
 }
 
+export function liveSnapshot(feed,now){
+  const observed=Date.parse(feed.observed_at);
+  if(!Number.isFinite(observed)||Math.abs(observed-now)>30000)throw Error("clock");
+  const result=snapshot(feed);
+  const last=Date.parse(result.samples.at(-1)?.at);
+  if(!Number.isFinite(last)||observed-last>90000||last>observed+1000)throw Error("stale");
+  return result;
+}
+
 export function usage({api,h,fa,t,action,field,select,fmtBytes,pair,monitor},box){
   const btn=(label,fn,color="ghost")=>action(label,fn,color,false);
   const note=text=>h("div",{class:"muted",text});
@@ -55,7 +64,14 @@ export function usage({api,h,fa,t,action,field,select,fmtBytes,pair,monitor},box
   period.selectedIndex=2;
   const profiles=select([]);
   const chart=h("div",{class:"form-stack"}),error=h("div",{role:"status"});
-  let data,second,end,seq=0;
+  let data,second,end,seq=0,timer,manual=false;
+  const live=btn(fa("توقف مقایسه زنده","Pause live comparison"),()=>{
+    if(!manual){manual=true;second=null;}
+    else manual=false;
+    read();
+  });
+  live.hidden=true;
+  const status=h("small",{class:"muted",role:"status"});
   function draw(){
     if(!data)return;
     const hours=[1,6,24][period.selectedIndex];
@@ -91,26 +107,40 @@ export function usage({api,h,fa,t,action,field,select,fmtBytes,pair,monitor},box
     const f=file.files[0];if(!f)return;
     try{
       if(f.size>1024*1024)throw Error();
-      second=snapshot(JSON.parse(await f.text()));
+      const imported=snapshot(JSON.parse(await f.text()));
+      if(!box.isConnected)return;
+      manual=true;second=imported;
+      clearTimeout(timer);
+      status.textContent=fa("مقایسه با فایل","Comparing a file");
+      live.textContent=fa("مقایسه زنده","Compare live");
       error.textContent="";
       remove.hidden=false;
       draw();
     }catch{error.textContent=fa("گزارش معتبر نیست.","Invalid comparison report.");}
     file.value="";
   };
-  const remove=btn(fa("حذف مقایسه","Clear comparison"),()=>{second=null;remove.hidden=true;draw();});
+  const remove=btn(fa("حذف مقایسه","Clear comparison"),()=>{
+    second=null;remove.hidden=true;status.textContent="";
+    manual=!live.hidden;
+    draw();
+  });
   remove.hidden=true;
   const download=btn(fa("خروجی برای مقایسه","Export for comparison"),()=>{
     const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
     h("a",{href:url,download:"raah-daro-usage.json"}).click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   });
-  async function read(){
+  async function read(quiet=false){
+    clearTimeout(timer);
+    if(!box.isConnected)return;
+    if(quiet===true&&document.hidden){timer=setTimeout(()=>read(true),15000);return;}
     const id=++seq;
     download.disabled=profiles.disabled=true;
-    chart.replaceChildren(note(fa("در حال دریافت…","Loading…")));
+    if(quiet!==true)chart.replaceChildren(note(fa("در حال دریافت…","Loading…")));
     error.textContent="";
     data=null;
+    if(!manual)second=null;
+    if(!manual)status.textContent="";
     try{
       const res=await api("/api/v1/usage?name="+encodeURIComponent(profiles.value),{signal:AbortSignal.timeout(12000)});
       if(id!==seq||!box.isConnected)return;
@@ -120,16 +150,43 @@ export function usage({api,h,fa,t,action,field,select,fmtBytes,pair,monitor},box
       end=Date.parse(res.observed_at);
       data=snapshot({version:1,samples:res.samples||[]});
       download.disabled=!data.samples.length;
+      live.hidden=!res.peer_available;
+      live.textContent=manual?fa("مقایسه زنده","Compare live"):fa("توقف مقایسه زنده","Pause live comparison");
+      remove.hidden=!manual||!second;
+      status.textContent=manual&&second?fa("مقایسه با فایل","Comparing a file"):"";
       draw();
+      if(res.peer_available&&!manual){
+        status.textContent=fa("در حال دریافت از گره دوم…","Reading peer…");
+        try{
+          const remote=await api("/api/v1/usage/peer?name="+encodeURIComponent(res.name),{signal:AbortSignal.timeout(8000)});
+          if(id!==seq||!box.isConnected||manual)return;
+          second=liveSnapshot(remote,end);
+          end=Math.max(end,Date.parse(remote.observed_at));
+          status.textContent=fa("مقایسه زنده · بررسی هر ۳۰ ثانیه · ","Live comparison · Checked every 30 s · ")+date(end);
+          draw();
+        }catch(e){
+          if(id!==seq||manual)return;
+          second=null;
+          status.textContent=e.message==="clock"?fa("ساعت دو گره هماهنگ نیست.","Check node clocks."):
+            e.message==="stale"?fa("گره دوم نمونهٔ تازه ندارد.","No recent peer sample."):
+            fa("گره دوم در دسترس نیست. تلاش دوباره تا ۳۰ ثانیهٔ دیگر.","Peer unavailable. Retrying within 30 s.");
+        }
+      }
     }catch{
+      if(id===seq)status.textContent="";
       if(id===seq)chart.replaceChildren(note(fa("دریافت تاریخچه ممکن نیست.","History unavailable.")));
-    }finally{if(id===seq)profiles.disabled=false;}
+    }finally{
+      if(id===seq){
+        profiles.disabled=false;
+        if(!manual&&box.isConnected&&(!live.hidden||quiet===true))timer=setTimeout(()=>read(true),30000);
+      }
+    }
   }
   period.onchange=draw;profiles.onchange=read;
   box.replaceChildren(h("div",{class:"form-stack"},
     row(btn(fa("بازگشت به پایش","Back to monitor"),()=>monitor()),btn(t("refresh"),read)),
     pair(field(fa("تونل","Tunnel"),profiles),field(fa("بازه","Window"),period)),
-    chart,row(download,btn(fa("مقایسه با فایل گره دیگر","Compare another node"),()=>file.click(),"amber"),file,remove),error,
+    row(live,status),chart,row(download,btn(fa("مقایسه با فایل گره دیگر","Compare another node"),()=>file.click(),"amber"),file,remove),error,
     note(fa("گزارش شامل زمان، وضعیت، ترافیک، تأخیر و افت است. فایل دوم فقط در مرورگر خوانده می‌شود.",
        "Reports contain times, states, traffic, latency and loss. Imported reports stay in your browser."))));
   return read();

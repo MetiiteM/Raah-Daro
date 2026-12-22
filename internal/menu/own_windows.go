@@ -2,6 +2,10 @@
 
 package menu
 
+import "os"
+
+func preserveAlertOwner(_ *os.File, _ os.FileInfo) error { return nil }
+
 func isRunningAsRoot() bool {
 	return false
 }

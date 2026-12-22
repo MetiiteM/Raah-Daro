@@ -1,6 +1,6 @@
 # Raah-Daro v2.0
 
-Encrypted server-to-server tunnels with Ed25519 mTLS 1.3, direct and reverse connections, 10 transports + optional L3 TUN, a clean 5-file terminal CLI, and a featherweight self-hosted Web Panel.
+Encrypted server-to-server tunnels with Ed25519 mutual TLS 1.3, direct and reverse connections, ten transports, optional L3 TUN, a terminal menu and a self-hosted web panel.
 
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-007D9C)](go.mod)
 [![Linux amd64 and arm64](https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-334155)](https://github.com/MetiiteM/Raah-Daro/releases)
@@ -14,13 +14,15 @@ On each Linux server, run the following in a **root Bash shell**. The installer 
 bash <(curl -fsSL https://raw.githubusercontent.com/MetiiteM/Raah-Daro/main/install.sh)
 ```
 
-The public URL requires a public repository. For a private copy, use [authenticated or offline installation](docs/GUIDE.md#installation). The installer prefers the latest stable release. If none exists, it selects the newest published prerelease.
+This command uses the installer on `main` and the latest stable release. If none exists, it selects the newest published prerelease. **It does not install the code from a development branch.** For a private copy, use [authenticated or offline installation](docs/GUIDE.md#installation).
+
+Already installed? Run `rd version` to identify the build and `sudo rd` to reopen the menu. An update can restart active services. Save a backup before updating and see the [operator guide](docs/GUIDE.md) for rollback instructions.
 
 On a fresh interactive install, the 3-entry menu opens automatically:
 
 1. **Setup Iran** — choose Reverse (recommended) or Direct, pick Quick or Custom, choose from 10 transports (or L3 TUN), save directly to `tunnels.yaml`, and copy the single generated `rd://...` link (with terminal QR code).
 2. **Setup Kharej** — paste the `rd://...` link (or run `sudo rd addtunnel 'rd://...'`). Keep the first menu open until pairing finishes. In Direct mode, confirm the Iran pairing address separately from the Kharej tunnel address.
-3. **Manage** — Tunnels (card/table manager with diff preview & live handshake verification), Iran-hosted Connection Test coordinator (in-place ANSI dual-sync), Web Panel, Local Proxy, Doctor (`--mask` IP-safe reports), Backup & Restore, and System tools (including non-destructive `rd migrate` from legacy `daemon.env`).
+3. **Manage** — Review tunnels, run a connection test, open usage history, configure the panel or local proxy, diagnose problems and manage backups.
 
 Treat setup links as secrets. Online pairing tokens expire after 15 minutes and can be used once. Verify both profiles with `rd status`. Importing an offline profile alone does not confirm reciprocal pairing or forwarding.
 
@@ -46,6 +48,16 @@ Transfer the current Bash installer, the matching Linux binary, and its `SHA256S
 ```bash
 sudo bash install.sh --offline ./raah-daro-linux-amd64
 ```
+
+Keep the binary's original filename so it matches the entry in `SHA256SUMS`. A checksum error stops the install. Recheck that both files came from the same release. On a fresh node, configure the tunnel before expecting the daemon to be active.
+
+### First checks
+
+| Symptom | What to check |
+| --- | --- |
+| No menu appeared | Run `/usr/local/bin/rd version` to verify installation. Open an interactive SSH session and run `sudo /usr/local/bin/rd`. |
+| Missing `flock` | Install the Linux distribution's `util-linux` package, then retry. |
+| The profile exists but the connection is down | Check `sudo rd status --dir /var/lib/raah-daro` on both nodes and run the connection test from Manage. Verify the forwarded service separately. |
 
 ## Key features
 

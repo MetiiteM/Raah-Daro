@@ -226,7 +226,12 @@ try { data = await res.json(); } catch (_) { data = null; }
 if (!res.ok) {
 if (res.status===401 && (!o.method||o.method==="GET") && !path.endsWith("/auth/status")) location.reload();
 if (mutation && res.status === 405) refreshPermissions();
-throw new Error((data && data.error) || ("HTTP " + res.status));
+const message=(data && data.error) || ("HTTP " + res.status);
+if(state.lang==="fa"){
+const mod=await import("./api-errors.js").catch(()=>null);
+if(mod)throw new Error(mod.translate(message));
+}
+throw new Error(message);
 }
 return data;
 }

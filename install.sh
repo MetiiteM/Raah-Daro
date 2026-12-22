@@ -18,7 +18,7 @@ Usage: bash install.sh [install|update|rollback|uninstall] [options]
   --no-menu            Skip the interactive menu
   -h, --help           Show this help
 
-Run as root on Linux with Bash 4+, systemd and standard account/core utilities.
+Run as root on Linux with Bash 4+, systemd, flock and standard account/core utilities.
 Online downloads require curl. Configure the node before enabling its service.
 HELP
 }
@@ -58,11 +58,12 @@ done
 [[ -z $pin || $pin =~ ^[a-fA-F0-9]{64}$ ]] || die "Invalid SHA-256"
 [[ -z $token || $token =~ ^[a-zA-Z0-9_.-]+$ ]] || die "Invalid token"
 [[ -z $file || -z $tag ]] || die "Choose --offline or --version"
-[[ $(uname -s) == Linux && $EUID == 0 ]] || die "Run as root on Linux"
+[[ $(uname -s) == Linux && $EUID == 0 ]] || die "Run as root on Linux. For a local copy, use sudo bash install.sh with your options."
+(( BASH_VERSINFO[0] >= 4 )) || die "Bash 4 or newer is required"
 case $(uname -m) in
   x86_64|amd64) arch=amd64 ;;
   aarch64|arm64) arch=arm64 ;;
-  *) die "Unsupported CPU" ;;
+  *) die "Unsupported CPU: $(uname -m). Supported Linux architectures: amd64 and arm64." ;;
 esac
 
 bin=/usr/local/bin/raah-daro
@@ -75,6 +76,10 @@ service=raah-daro.service
 name=raah-daro-linux-$arch
 api=https://api.github.com/repos/$repo
 command -v systemctl >/dev/null || die "systemd required"
+command -v flock >/dev/null || die "Missing flock. Install util-linux and retry."
+if [[ -n $setup_link ]]; then
+  command -v runuser >/dev/null || die "Missing runuser. Install util-linux and retry."
+fi
 mkdir -p /usr/local/bin
 exec 9</usr/local/bin
 flock -n 9 || die "Another installation is in progress"
@@ -145,20 +150,25 @@ download() {
 }
 
 stage() {
+  command -v sha256sum >/dev/null || die "Missing sha256sum. Install coreutils and retry."
   local expected actual
   if [[ -n $file ]]; then
     [[ -f $file && -s $file ]] || die "Missing offline binary"
     cp -- "$file" "$tmp/new"
     if [[ -z $trusted && -z $pin ]]; then
       name=$(basename -- "$file")
-      cp -- "$(dirname -- "$file")/SHA256SUMS" "$tmp/sums"
+      local sums
+      sums=$(dirname -- "$file")/SHA256SUMS
+      [[ -f $sums && -r $sums ]] || die "Place SHA256SUMS beside the offline binary or pass --sha256 with a trusted digest."
+      cp -- "$sums" "$tmp/sums"
     fi
   else
+    command -v curl >/dev/null || die "Install curl or use --offline FILE with SHA256SUMS."
     download
   fi
   if [[ -f $tmp/sums ]]; then
     expected=$(awk -v n="$name" 'NF==2 && ($2==n || $2=="*"n) {print $1}' "$tmp/sums")
-    [[ $expected =~ ^[a-fA-F0-9]{64}$ ]] || die "Missing or ambiguous checksum"
+    [[ $expected =~ ^[a-fA-F0-9]{64}$ ]] || die "Missing or ambiguous checksum for $name. Keep the original filename and matching SHA256SUMS."
     [[ -z $pin || ${expected,,} == "${pin,,}" ]] || die "Pinned digest differs"
     pin=$expected
   fi
@@ -306,13 +316,13 @@ case $action in
       configure
       mv -T "$tmp/new" "$bin"
     elif [[ -z $setup_link ]]; then
-      die "Already installed. Use update."
+      die "Already installed. Run rd to open the menu or use the update subcommand to replace the binary."
     fi
     [[ -L $link ]] || ln -s "$bin" "$link"
     if [[ -n $setup_link ]]; then
       runuser -u raah-daro -- "$bin" link apply --dir "$data" "$setup_link"
     fi
-    echo "Installed. Run rd to configure the node."
+    echo "Installed. Run rd to configure the node. Check the installed version with rd version."
     if [[ -t 0 && -t 1 && -z $no_menu ]]; then
       rm -rf -- "$tmp"
       exec 9<&-

@@ -70,10 +70,10 @@ class Panel:
 
 def run(binary, tmp, stack):
     env = {k:v for k,v in os.environ.items() if not k.startswith("RAAH_DARO_")}
-    def launch(label, *args, token=None):
+    def launch(label, *args, token=None, usage=None):
         output = stack.enter_context((tmp / label).open("wb"))
         child = subprocess.Popen([binary,*map(str,args)], cwd=tmp,
-            env=dict(env, RAAH_DARO_PANEL_TOKEN=token or ""), stdin=subprocess.DEVNULL,
+            env=dict(env, RAAH_DARO_PANEL_TOKEN=token or "", **(usage or {})), stdin=subprocess.DEVNULL,
             stdout=output, stderr=subprocess.STDOUT)
         stack.callback(stop, child)
         return child
@@ -87,7 +87,8 @@ def run(binary, tmp, stack):
     assert launch("join","pair","join","--dir",b,match[0]).wait(12)==0
     assert pairing.wait(12)==0
     endpoint = port()
-    panels = []
+    panels = [Panel(),Panel()]
+    share_key=secrets.token_hex(32)
     for node,peer,direction in [(a,b,"reverse"),(b,a,"direct")]:
         peer_id=json.loads((peer/"node.json").read_text())["node_id"]
         profile={"name":"lab","direction":direction,"peer_id":peer_id,"endpoint":endpoint,"preset":"balance"}
@@ -95,15 +96,18 @@ def run(binary, tmp, stack):
         daemon=launch("daemon-"+node.name,"daemon","--dir",node,"--status-interval","0")
         wait("daemon "+node.name,lambda:(node/"raah-daro.sock").exists() or daemon.poll() is not None)
         assert daemon.poll() is None, "daemon exited"
-        panel=Panel()
+        panel=panels[int(node==b)]
+        usage = dict(RAAH_DARO_USAGE_LOCAL_PROFILE="lab",RAAH_DARO_USAGE_PEER_KEY=share_key,
+                     RAAH_DARO_USAGE_PEER_URL="http://"+panels[1].addr+"/lab/") if node==a else dict(
+                     RAAH_DARO_USAGE_SHARE_PROFILE="lab",RAAH_DARO_USAGE_SHARE_KEY=share_key)
         token=secrets.token_hex(32)
         launch("panel-"+node.name,"panel","--dir",node,"--listen",panel.addr,"--base-path","/lab/",
-               "--tls-mode","off","--enable-controls",token=token)
+               "--tls-mode","off","--enable-controls",token=token,usage=usage)
         wait("panel "+node.name,lambda:panel.call("auth/status"))
         panel.call("status",expected=401)
         assert panel.call("auth/login",{"token":token})["authenticated"]
         assert panel.call("capabilities")["controls_enabled"]
-        panels.append(panel)
+        panel.call("usage/peer?name=unknown",expected=502)
 
     left,right=panels
     for p in panels:
@@ -130,6 +134,10 @@ def run(binary, tmp, stack):
         states = [s["state"] for s in samples]
         return "OFF" in states and states[-1] == "UP"
     wait("persisted profile transitions", transition_recorded)
+    assert left.call("usage?name=lab")["peer_available"]
+    feed=left.call("usage/peer?name=lab")
+    assert set(feed)=={"samples","version","observed_at"} and feed["samples"]
+    assert all(s["state"]!="OFF" for s in feed["samples"])
     assert all(s["state"]!="OFF" for s in right.call("usage?name=lab")["samples"])
     draft={"name":"spare","direction":"reverse","endpoint":port(),"enabled":False}
     assert left.call("tunnels?dry_run=true",draft)["dry_run"]

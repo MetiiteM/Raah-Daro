@@ -177,3 +177,4 @@ progress{accent-color:var(--emerald);max-width:100%}
 @media(max-width:480px){
   #monitor .split-grid:has(>.tunnel-card){grid-template-columns:minmax(0,1fr)}
 }
+#monitor .btn[hidden]{display:none}

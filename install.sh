@@ -4,11 +4,13 @@ umask 077
 
 usage() {
   cat <<'HELP'
-Usage: bash install.sh [install|update|rollback|uninstall] [options]
+Usage: bash install.sh [install|update|rollback|enable-graceful|disable-graceful|uninstall] [options]
   install              Install on a fresh Linux system, then open the menu on a TTY
   apply rd://LINK      Install if needed, then import a trusted profile
   update               Replace the binary and save the previous version
   rollback             Swap the installed and previous versions
+  enable-graceful      Enable prepared two-slot TCP ingress with the service stopped
+  disable-graceful     Restore the regular unit with the service stopped
   uninstall            Remove managed binaries and service, retain settings and data
   --repo OWNER/REPO    GitHub source (default RAAH_DARO_REPO or MetiiteM/Raah-Daro)
   --version TAG        Use this release instead of the latest stable or prerelease
@@ -33,7 +35,7 @@ unset GH_TOKEN
 tag= file= pin= trusted= no_menu=
 case ${1:-} in
   apply) [[ ${2:-} == rd://?* ]] || die "Expected rd:// link"; setup_link=$2; shift 2 ;;
-  install|update|rollback|uninstall) action=$1; shift ;;
+  install|update|rollback|enable-graceful|disable-graceful|uninstall) action=$1; shift ;;
 esac
 while (($#)); do
   case $1 in
@@ -73,6 +75,8 @@ data=/var/lib/raah-daro
 etc=/etc/raah-daro
 unit=/etc/systemd/system/raah-daro.service
 service=raah-daro.service
+gate=$bin.supervisor
+drop=$unit.d/50-rollout.conf
 name=raah-daro-linux-$arch
 api=https://api.github.com/repos/$repo
 command -v systemctl >/dev/null || die "systemd required"
@@ -328,7 +332,51 @@ case $action in
       exec 9<&-
       exec "$link"
     fi ;;
+  enable-graceful|disable-graceful)
+    [[ -f $unit && -x $bin ]] || die "Install first"
+    for svc in "$service" raah-daro-panel.service raah-daro-bot.service; do
+      if systemctl is-active --quiet "$svc"; then die "Stop $svc before changing mode"; else
+        rc=$?
+        [[ $rc == 3 || $rc == 4 ]] || die "Cannot verify service state"
+      fi
+    done
+    if [[ $action == disable-graceful ]]; then
+      [[ -f $drop && ! -L $drop ]] && grep -Fxq '# Raah-Daro rollout' "$drop" || die "No managed override"
+      rm -- "$drop"
+      systemctl daemon-reload
+      echo "Regular service restored. Review the original profile before starting."
+      exit 0
+    fi
+    ! exists "$drop" || die "Rollout override already exists"
+    [[ -r $etc/rollout.json && -f $data/blue/tunnels.yaml && -f $data/green/tunnels.yaml ]] || die "Prepare rollout.json and blue/green profiles first"
+    "$bin" rollout supported || die "Install an RC.2-compatible supervisor first"
+    install -m 755 "$bin" "$tmp/supervisor"
+    mv -T "$tmp/supervisor" "$gate"
+    mkdir -p "$unit.d"
+    cat > "$tmp/override" <<'UNIT'
+# Raah-Daro rollout
+[Service]
+RuntimeDirectory=raah-daro-rollout
+RuntimeDirectoryMode=0700
+ExecStart=
+ExecStart=/usr/local/bin/raah-daro.supervisor rollout serve
+UNIT
+    install -m 644 "$tmp/override" "$drop"
+    systemctl daemon-reload
+    echo "Prepared. Start raah-daro.service and verify rd health before switching."
+    ;;
   update|rollback)
+    if exists "$drop"; then
+      [[ -f $drop && ! -L $drop && -x $gate && ! -L $gate ]] && grep -Fxq '# Raah-Daro rollout' "$drop" || die "Unknown supervisor override"
+      systemctl is-active --quiet "$service" || die "Graceful mode needs a running supervisor"
+      [[ /proc/$(systemctl show -p MainPID --value "$service")/exe -ef $gate ]] || die "Supervisor is not running"
+      for svc in raah-daro-panel.service raah-daro-bot.service; do
+        if systemctl is-active --quiet "$svc"; then die "Manage panel and bot separately before switching"; else
+          rc=$?
+          [[ $rc == 3 || $rc == 4 ]] || die "Cannot verify service state"
+        fi
+      done
+    fi
     [[ -f $bin && -x $bin ]] || die "No installation"
     if [[ $action == rollback ]]; then
       [[ -f $prev && -x $prev ]] || die "No previous binary"
@@ -336,10 +384,15 @@ case $action in
       trusted=1
     fi
     stage
-    snapshot_units
+    if ! exists "$drop"; then snapshot_units; fi
     ln "$bin" "$tmp/old"
     mv -T "$tmp/new" "$bin"
-    if ((${#active[@]})) && ! restart_active; then
+    if exists "$drop"; then
+      if ! "$gate" rollout switch; then
+        mv -T "$tmp/old" "$bin"
+        die "Health gate failed. Restored the previous binary; check supervisor status."
+      fi
+    elif ((${#active[@]})) && ! restart_active; then
       mv -T "$tmp/old" "$bin"
       restart_active || die "Original binary restored but service recovery failed. Check systemd."
       die "Restart failed. Restored the original binary."
@@ -347,6 +400,7 @@ case $action in
     mv -T "$tmp/old" "$prev"
     echo "Completed $action" ;;
   uninstall)
+    ! exists "$drop" || die "Disable graceful mode first"
     [[ -f $bin && -L $link ]] || die "No managed installation"
     [[ -f $unit && ! -L $unit ]] || die "Missing or redirected service unit"
     grep -Fxq '# Managed by Raah-Daro install.sh' "$unit" || die "Unmanaged service. Inspect $unit first."

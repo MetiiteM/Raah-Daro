@@ -33,7 +33,7 @@ jobs:
 
   soak:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,9 +44,11 @@ jobs:
           cache: false
       - run: GOPROXY=off make build
       - name: Run paired daemons under traffic
+        env:
+          SOAK_SECONDS: ${{ contains(github.event.head_commit.message, '[soak-2h]') && '7200' || '900' }}
         run: |
           set -eo pipefail
-          python3 -B tests/e2e/daemon_soak.py bin/raah-daro --seconds 900 | tee "$RUNNER_TEMP/traffic"
+          python3 -B tests/e2e/daemon_soak.py bin/raah-daro --seconds "$SOAK_SECONDS" | tee "$RUNNER_TEMP/traffic"
           echo "::notice title=Daemon metrics::$(tail -1 "$RUNNER_TEMP/traffic")"
 
   systemd:
@@ -82,3 +84,11 @@ jobs:
         env:
           RD_LAB_RUNNER: ${{ runner.environment }}
         run: python3 -B tests/e2e/systemd_lab.py "$RUNNER_TEMP/rehearsal"
+      - name: Rehearse RC.2 stable ingress with real update and rollback
+        env:
+          RD_LAB_RUNNER: ${{ runner.environment }}
+        run: |
+          go build -mod=vendor -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$(cat VERSION) -X main.Commit=$(git rev-parse --short HEAD) -X main.BuildDate=$(git show -s --format=%ct HEAD)" -o "$RUNNER_TEMP/rehearsal/rc2" ./cmd/raah-daro
+          sha256sum "$RUNNER_TEMP/rehearsal/rc2"
+          echo "::notice title=Candidate checksum::$(sha256sum "$RUNNER_TEMP/rehearsal/rc2" | cut -d' ' -f1)"
+          python3 -B tests/e2e/rollout_lab.py "$RUNNER_TEMP/rehearsal"

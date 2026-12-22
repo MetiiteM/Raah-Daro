@@ -107,7 +107,8 @@ func (m *Menu) Run(ctx context.Context) error {
 		m.renderItem("3", "Manage", "Tunnels, tests, panel, diagnostics and system")
 		m.renderItem("0", "Exit", "")
 		m.println()
-		m.println(m.p().muted("  D Dashboard   ? Help   q Quit"))
+		m.println(m.p().muted("  D Dashboard   H Health"))
+		m.println(m.p().muted("  ? Help        q Quit"))
 
 		if flash != "" {
 			m.warn(flash)
@@ -136,6 +137,10 @@ func (m *Menu) Run(ctx context.Context) error {
 			exitEOF = m.runManage(ctx)
 		case "d":
 			exitEOF = m.runDashboard(ctx)
+		case "h":
+			m.clearScreen()
+			m.ShowHealth(m.Health(ctx))
+			m.pause()
 		case "0", "q", "quit", "exit":
 			m.info("Goodbye.")
 			return nil

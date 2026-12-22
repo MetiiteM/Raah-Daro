@@ -25,6 +25,8 @@ type instance struct {
 	previous Status
 	profile  Profile
 	manager  *core.PathManager
+	ctx      context.Context
+	opts     forwarder.IngressOptions
 	cancel   context.CancelFunc
 	ingress  []*forwarder.IngressListener
 	ports    []binding
@@ -177,24 +179,11 @@ func (i *instance) start(parent context.Context) error {
 		return err
 	}
 	p := i.profile
-	opts := forwarder.IngressOptions{Budget: forwarder.NewBudget(ctx, p.MaxConns, p.MaxMbps), PerfProfile: i.manager.SessionConfig().PerfProfile, MSS: p.MSS}
-	for idx, m := range p.Mappings {
-		proxy, _ := forwarder.NormalizeProxyProtocol(m.Proxy)
-		rule := forwarder.MappingRule{ID: fmt.Sprintf("%s-%d", p.Name, idx), Enabled: true, ListenAddr: m.Listen, TargetAddr: m.Target, Protocol: "tcp", ProxyProtocol: proxy}
-		for {
-			il, e := forwarder.StartIngressWithOptions(ctx, i.manager, rule, opts)
-			if e != nil {
-				i.close()
-				return fmt.Errorf("%s %s: %w", rule.Protocol, m.Listen, e)
-			}
-			i.ingress = append(i.ingress, il)
-			if !p.CarryUDP || rule.Protocol == "udp" {
-				break
-			}
-			rule.Protocol = "udp"
-			rule.ProxyProtocol = ""
-			rule.ID += "-udp"
-		}
+	i.ctx = ctx
+	i.opts = forwarder.IngressOptions{Budget: forwarder.NewBudget(ctx, p.MaxConns, p.MaxMbps), PerfProfile: i.manager.SessionConfig().PerfProfile, MSS: p.MSS}
+	if err := i.addMappings(p.Mappings); err != nil {
+		i.close()
+		return err
 	}
 	i.manager.StartHealthMonitor(ctx)
 	var err error
@@ -241,6 +230,16 @@ func (g *group) apply(ctx context.Context, f File) error {
 		old := g.active[p.Name]
 		if !wanted[p.Name] || old != nil && reflect.DeepEqual(p, old.profile) {
 			continue
+		}
+		if old != nil {
+			if handled, err := old.reload(p); handled {
+				if err != nil {
+					errs = append(errs, fmt.Errorf("tunnel %q: %w", p.Name, err))
+				} else {
+					g.logf("[%s] reloaded in place", p.Name)
+				}
+				continue
+			}
 		}
 		next, e := g.prepare(ctx, p, old)
 		if e == nil {
@@ -340,4 +339,80 @@ func (g *group) watch(ctx context.Context, path string, ticks <-chan time.Time) 
 			}
 		}
 	}
+}
+
+// The reconciliation loop owns the listener slice. New bindings share the
+// session, connection slots, rate limiter and shutdown context of the profile.
+func (i *instance) addMappings(mappings []Mapping) error {
+	p := i.profile
+	first := len(i.ingress)
+	for idx, m := range mappings {
+		proxy, _ := forwarder.NormalizeProxyProtocol(m.Proxy)
+		rule := forwarder.MappingRule{ID: fmt.Sprintf("%s-%d", p.Name, first+idx), Enabled: true, ListenAddr: m.Listen, TargetAddr: m.Target, Protocol: "tcp", ProxyProtocol: proxy}
+		for {
+			il, e := forwarder.StartIngressWithOptions(i.ctx, i.manager, rule, i.opts)
+			if e != nil {
+				for _, l := range i.ingress[first:] {
+					_ = l.Close()
+				}
+				i.ingress = i.ingress[:first]
+				return fmt.Errorf("%s %s: %w", rule.Protocol, m.Listen, e)
+			}
+			i.ingress = append(i.ingress, il)
+			if !p.CarryUDP || rule.Protocol == "udp" {
+				break
+			}
+			rule.Protocol = "udp"
+			rule.ProxyProtocol = ""
+			rule.ID += "-udp"
+		}
+	}
+
+	return nil
+}
+
+// Additions and reordering must leave every previously bound target intact.
+// A failed addition is retried by Watch, never by restarting the live instance.
+func (i *instance) reload(p Profile) (bool, error) {
+	if i.l3 != nil {
+		return false, nil
+	}
+	old := i.profile
+	old.MaxMbps = p.MaxMbps
+	old.Enabled = p.Enabled // apply has already stopped disabled profiles
+	old.Mappings = p.Mappings
+	if !reflect.DeepEqual(old, p) {
+		return false, nil
+	}
+	existing := make(map[Mapping]bool, len(i.profile.Mappings))
+	for _, m := range i.profile.Mappings {
+		existing[m] = true
+	}
+	var added []Mapping
+	for _, m := range p.Mappings {
+		if !existing[m] {
+			added = append(added, m)
+		}
+		delete(existing, m)
+	}
+	if len(existing) != 0 {
+		return false, nil
+	}
+	_, ep, err := p.config()
+	if err != nil {
+		return true, err
+	}
+	ports := bindings(p, ep)
+	if err = checkPorts(ports, i); err != nil {
+		return true, err
+	}
+	if err = i.addMappings(added); err != nil {
+		return true, err
+	}
+	if p.MaxMbps != i.profile.MaxMbps {
+		i.opts.Budget.SetRate(p.MaxMbps)
+	}
+	i.profile = p
+	i.ports = ports
+	return true, nil
 }

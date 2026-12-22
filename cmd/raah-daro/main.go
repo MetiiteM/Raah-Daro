@@ -71,6 +71,8 @@ func main() {
 		runMap(os.Args[2:])
 	case "session":
 		runSession(os.Args[2:])
+	case "rollout":
+		os.Exit(runRollout(os.Args[2:]))
 	case "daemon":
 		runDaemon(os.Args[2:])
 	case "policy":
@@ -85,6 +87,8 @@ func main() {
 		runLogs(os.Args[2:])
 	case "doctor":
 		runDoctor(os.Args[2:])
+	case "health":
+		os.Exit(runHealth(os.Args[2:], os.Stdout))
 	case "panel":
 		runPanel(os.Args[2:])
 	case "bot":
@@ -153,6 +157,7 @@ func printUsage() {
 	fmt.Println("  undrain    Restore a drained path ID back into service")
 	fmt.Println("  logs       Inspect secret-redacted local daemon logs (--tail, --json)")
 	fmt.Println("  doctor     Run read-only diagnostics on keys, stores, limits, clock, and network")
+	fmt.Println("  health     Check installation and daemon readiness locally (--json)")
 	fmt.Println("  panel      Run standalone Persian RTL web monitoring & management panel")
 	fmt.Println("  bot        Configure or run independent Telegram alert & status bot (Kharej server)")
 	fmt.Println("  integrate  Read-only discovery and port mapping integration with Xray & 3x-ui")

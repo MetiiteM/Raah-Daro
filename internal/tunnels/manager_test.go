@@ -206,6 +206,30 @@ func TestTwoIndependentTunnels(t *testing.T) {
 	must(t, e)
 	defer u.Close()
 	echo(t, u)
+	// Reload while TCP and UDP are both active. First try a conflicting
+	// addition, then release that port and retry without replacing the session.
+	extra := listen(t)
+	defer extra.Close()
+	firstMappings := out.Tunnels[0].Mappings
+	out.Tunnels[0].Mappings = []Mapping{{Listen: extra.Addr().String(), Target: backend.Addr().String()}, firstMappings[0]}
+	out.Tunnels[0].MaxMbps = 16
+	if err := b.apply(ctx, out); err == nil || first.profile.MaxMbps != 0 || len(first.ingress) != 2 {
+		t.Fatal("conflict partially applied", err)
+	}
+	echo(t, c)
+	echo(t, u)
+	must(t, extra.Close())
+	must(t, b.apply(ctx, out))
+	if b.active["first"] != first || len(first.ingress) != 4 || first.opts.Budget.Rate() != 16 {
+		t.Fatal("live edit replaced original listeners")
+	}
+	echo(t, c)
+	echo(t, u)
+	out.Tunnels[0].Mappings = []Mapping{firstMappings[0], out.Tunnels[0].Mappings[0]}
+	out.Tunnels[0].MaxMbps = 0
+	must(t, b.apply(ctx, out))
+	echo(t, c)
+	echo(t, u)
 	busy := listen(t)
 	defer busy.Close()
 	original := out.Tunnels[0].Mappings

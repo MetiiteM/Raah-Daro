@@ -21,6 +21,16 @@ func NewBudget(ctx context.Context, conns int, mbps float64) *Budget {
 	return b
 }
 
+// SetRate updates the shared limiter without rewriting any active listener's rule.
+func (b *Budget) SetRate(mbps float64) { b.limit.Configure(0, mbps) }
+
+// Rate returns the live profile limit in decimal Mbps (zero if unlimited).
+func (b *Budget) Rate() float64 {
+	b.limit.rateMu.Lock()
+	defer b.limit.rateMu.Unlock()
+	return b.limit.bytesPerSec / 125000
+}
+
 func (b *Budget) acquire() bool {
 	if b == nil || b.slots == nil {
 		return true

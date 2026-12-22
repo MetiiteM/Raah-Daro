@@ -1127,7 +1127,13 @@ func runNginxRollback(args []string) {
 }
 
 func resolveMenuDefaultDataDir() string {
-	return defaultDataDir()
+	dir := defaultDataDir()
+	if _, err := os.Stat("/etc/systemd/system/raah-daro.service.d/50-rollout.conf"); err == nil {
+		if slot, e := os.ReadFile(filepath.Join(dir, "active-slot")); e == nil && (string(slot) == "blue" || string(slot) == "green") {
+			return filepath.Join(dir, string(slot))
+		}
+	}
+	return dir
 }
 
 func isCharDevice(f *os.File) bool {

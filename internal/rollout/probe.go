@@ -51,10 +51,12 @@ func Probe(ctx context.Context, addr, check string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP probe returned status %d", resp.StatusCode)
+		return fmt.Errorf("%w %d", errHTTPStatus, resp.StatusCode)
 	}
 	return nil
 }
+
+var errMismatch = errors.New("echo probe response mismatch")
 
 func probeEcho(ctx context.Context, addr string) error {
 	var nonce, reply [32]byte
@@ -82,7 +84,7 @@ func probeEcho(ctx context.Context, addr string) error {
 		return err
 	}
 	if !bytes.Equal(reply[:], nonce[:]) {
-		return errors.New("echo probe response mismatch")
+		return errMismatch
 	}
 	return nil
 }

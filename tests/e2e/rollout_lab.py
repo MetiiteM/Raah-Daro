@@ -171,6 +171,9 @@ def rehearsal(work, stack):
             max_success_gap_s=round(longest,3),elapsed_s=round(last-start,3))),flush=True)
         view=panel.call("system/rollout")
         assert view["supervisor"]["active"]==slot()
+        check=view["supervisor"]["check"]
+        assert check["reason"]=="ready" and check["passed"]==2 and check["slot"]==slot()
+        assert check["reuse"]==(action=="rollback")
         assert any(x["state"]=="active" and x.get("health")=="UP" for x in view["supervisor"]["slots"])
         assert view["operation"]["state"]=="completed"
         assert any(x["state"]=="draining" and x["clients"]>=1 for x in view["supervisor"]["slots"])
@@ -186,6 +189,7 @@ def rehearsal(work, stack):
     try:
         assert sp.run(deploy("update",rc2),timeout=45).returncode!=0
         assert Echo.rejected.is_set()
+        assert panel.call("system/rollout")["supervisor"]["check"]["reason"]=="echo_mismatch"
     finally:
         Echo.reject.clear()
     assert slot()=="green" and pid()==main and binary.read_bytes()==rc1.read_bytes()

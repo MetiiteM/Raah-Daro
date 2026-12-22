@@ -66,6 +66,18 @@ export function center({api,h,fa,field,pair,action,info},box){
     if(v)items.push(row(badge(v.stage),text(fa("به‌روزرسانی هر ۳ ثانیه","Refreshes every 3 seconds"))),pair(...v.slots.map(slot)));
     else items.push(text(data.installed?fa("تنظیمات موجود است. وضعیت زنده در دسترس نیست.","Configured. Live status unavailable."):
       fa("وضعیت زنده در دسترس نیست. راه‌اندازی دو مسیر را بررسی کنید.","Live status unavailable. Check two-slot setup.")));
+    if(v?.check){
+      const c=v.check;
+      const reasons={degraded:"کیفیت مسیر پایین است",not_up:"مسیر آماده نیست",status_unavailable:"وضعیت دیمون در دسترس نیست",
+        profile_count:"تعداد پروفایل نامعتبر است",probe_timeout:"زمان پاسخ به پایان رسید",probe_failed:"آزمون اتصال ناموفق بود",
+        echo_mismatch:"پاسخ با دادهٔ ارسالی یکسان نیست",http_status:"پاسخ HTTP موفق نبود",drain_expired:"مهلت تخلیه تمام شد",
+        waiting_drain:"منتظر پایان اتصال‌ها",drain_busy:"نسخهٔ دیگر هنوز اتصال دارد",probing:"در حال آزمون",confirming:"منتظر آزمون دوم",
+        ready:"تأیید شد",exited:"دیمون متوقف شد",deployment_failed:"اعمال تغییر ناموفق بود"};
+      items.push(row(text(c.slot+" · "+fa(reasons[c.reason]||c.reason,c.reason.replaceAll("_"," "))),
+        text(c.passed+"/2 · "+(c.elapsed_ms/1000).toFixed(1)+" s"),text(c.reuse?fa("استفادهٔ مجدد","Reused worker"):fa("اجرای تازه","New worker"))));
+      if(v.stage==="failed")items.push(text(fa("مسیر فعال تغییر نکرد. سلامت مقصد و اتصال‌های باقی‌مانده را پیش از تلاش مجدد بررسی کنید.",
+        "Active slot unchanged. Check destination health and remaining streams before retrying."),"form-err"));
+    }
     const step=stepFor(op,v?.stage);
     if(step){
       const phases=fa(["تأیید","بررسی سلامت","تخلیه","پایان"],["Approval","Health check","Drain","Complete"]);

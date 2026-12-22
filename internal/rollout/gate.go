@@ -18,7 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"raah-daro/internal/api"
 	"raah-daro/internal/tunnels"
 )
 
@@ -45,6 +44,7 @@ type gate struct {
 	active           int
 	slots            [2]*slot
 	checking, failed bool
+	report           CheckReport
 }
 
 func prepare(dir, bin string, c Config) (*gate, error) {
@@ -121,31 +121,6 @@ func (s *slot) start(bin string, digest [32]byte) error {
 	return nil
 }
 
-func (s *slot) ready(ctx context.Context, check string) (string, error) {
-	client := api.NewClient(api.SocketPath(s.dir))
-	var version string
-	for successes := 0; successes < 2; {
-		if !s.running() {
-			return "", errors.New("candidate exited")
-		}
-		st, err := client.GetStatus(ctx)
-		if err == nil && len(st.Profiles) == 1 && st.Profiles[0].State == "UP" && Probe(ctx, s.addr, check) == nil {
-			successes++
-			version = st.Version
-		} else {
-			successes = 0
-		}
-		select {
-		case <-ctx.Done():
-			return "", errors.New("worker health or end-to-end check failed")
-		case <-s.done:
-			return "", errors.New("candidate exited")
-		case <-time.After(150 * time.Millisecond):
-		}
-	}
-	return version, nil
-}
-
 // Only the control loop starts or stops workers. No probe holds the routing lock.
 func (g *gate) switchTo(ctx context.Context, idx int) error {
 	b, err := os.ReadFile(g.binary)
@@ -156,7 +131,31 @@ func (g *gate) switchTo(ctx context.Context, idx int) error {
 	s := g.slots[idx]
 	g.mu.Lock()
 	busy := len(s.clients) > 0
+	deadline := s.deadline
+	g.report = CheckReport{Slot: s.name, Reuse: s.running() && s.digest == sum, Started: time.Now().UTC()}
 	g.mu.Unlock()
+	defer func() { g.mu.Lock(); g.report.Elapsed = time.Since(g.report.Started).Milliseconds(); g.mu.Unlock() }()
+	if busy && (!s.running() || s.digest != sum) {
+		g.note("waiting_drain", 0)
+		until := time.Now().Add(4 * time.Second)
+		if !deadline.IsZero() && deadline.Before(until) {
+			until = deadline
+		}
+		for busy && time.Now().Before(until) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+			g.mu.Lock()
+			busy = len(s.clients) > 0
+			g.mu.Unlock()
+		}
+		if busy {
+			g.note("drain_busy", 0)
+			return errors.New("standby still draining another version")
+		}
+	}
 	if s.running() && s.digest != sum {
 		if busy {
 			return errors.New("standby still draining another version")
@@ -172,9 +171,17 @@ func (g *gate) switchTo(ctx context.Context, idx int) error {
 			return err
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	// Do not let a readiness check extend a draining slot's lease.
+	end := time.Now().Add(18 * time.Second)
+	if busy && !deadline.IsZero() && deadline.Before(end) {
+		end = deadline
+	}
+	ctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
-	version, err := s.ready(ctx, g.cfg.Check)
+	version, err := g.ready(ctx, s)
+	if err == nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	if err == nil {
 		err = tunnels.ReplaceFile(filepath.Join(g.dir, "active-slot"), []byte(s.name))
 	}
@@ -342,7 +349,7 @@ func Serve(ctx context.Context, dir, bin, config, socket string) error {
 				return err
 			}
 		case conn := <-requests:
-			_ = conn.SetDeadline(time.Now().Add(32 * time.Second))
+			_ = conn.SetDeadline(time.Now().Add(36 * time.Second))
 			current, e := prepare(dir, bin, c)
 			if e == nil {
 				for i, s := range current.slots {
@@ -357,6 +364,9 @@ func Serve(ctx context.Context, dir, bin, config, socket string) error {
 			if e != nil {
 				g.mu.Lock()
 				g.checking, g.failed = false, true
+				if g.report.Reason == "" || g.report.Reason == "ready" {
+					g.report.Reason = "deployment_failed"
+				}
 				g.mu.Unlock()
 				fmt.Fprintln(conn, e)
 			} else {

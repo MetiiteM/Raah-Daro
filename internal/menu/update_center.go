@@ -18,6 +18,12 @@ func (m *Menu) updateCenter(ctx context.Context) bool {
 			m.warn("Supervisor unavailable. Check H or use G for setup.")
 		} else {
 			m.println("  Stage: " + v.Stage)
+			if c := v.Check; c != nil {
+				m.println(fmt.Sprintf("  %s · %s · %d ms · %d/2 checks · reuse=%t", c.Slot, c.Reason, c.Elapsed, c.Passed, c.Reuse))
+				if v.Stage == "failed" {
+					m.warn("Active slot unchanged. Check worker health and drain status before retrying.")
+				}
+			}
 			for _, s := range v.Slots {
 				m.println(fmt.Sprintf("  %s · %s · %s · %d streams %s", s.Name, s.State, s.Version, s.Clients, s.Health))
 				if s.Deadline != nil {

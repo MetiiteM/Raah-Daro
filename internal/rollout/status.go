@@ -7,13 +7,15 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"raah-daro/internal/api"
 	"time"
+
+	"raah-daro/internal/api"
 )
 
 const ControlSocket = "/run/raah-daro-rollout/control.sock"
 
 type Snapshot struct {
+	Check  *CheckReport `json:"check,omitempty"`
 	Stage  string       `json:"stage"`
 	Active string       `json:"active"`
 	Slots  []SlotStatus `json:"slots"`
@@ -34,6 +36,13 @@ func (g *gate) snapshot() Snapshot {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	view := Snapshot{Stage: "idle", Active: g.slots[g.active].name}
+	if g.report.Slot != "" {
+		r := g.report
+		if g.checking {
+			r.Elapsed = time.Since(r.Started).Milliseconds()
+		}
+		view.Check = &r
+	}
 	for i, s := range g.slots {
 		row := SlotStatus{Name: s.name, State: "standby", Clients: len(s.clients)}
 		switch {
@@ -102,6 +111,7 @@ func (g *gate) control(ctx context.Context, l net.Listener, requests chan<- net.
 						busy := g.checking
 						if !busy {
 							g.checking = true
+							g.report = CheckReport{Slot: g.slots[1-g.active].name, Started: time.Now().UTC()}
 						}
 						g.mu.Unlock()
 						if busy {

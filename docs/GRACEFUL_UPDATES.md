@@ -118,7 +118,14 @@ sudo bash install.sh rollback
 Use the matching architecture and trusted SHA256SUMS. The supervisor starts
 the inactive slot or reuses a still-draining worker with the same binary digest.
 It requires a healthy daemon profile and two consecutive successful end-to-end
-checks on new connections within an 18-second gate. Only then does it switch
+checks on new connections within an 18-second gate. A live slot running the
+same digest may be reused. Its drain deadline also bounds the check. A
+different binary waits up to four seconds for existing streams to finish,
+then refuses the switch if the slot is still busy. Check the latest
+`check` record in `rd rollout status` for the destination, worker reuse,
+elapsed milliseconds, consecutive passes and reason. A degraded path must
+recover to UP. Probe timeout, echo mismatch and non-200 HTTP replies are
+reported separately. A failed check does not reassign existing streams. Only then does it switch
 new admissions. A rejected candidate leaves the active route selected and
 the installer restores the original executable. The check is a deployment
 gate, not a continuous post-deployment failover policy. After a timeout or

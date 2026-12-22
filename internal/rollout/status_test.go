@@ -2,11 +2,28 @@ package rollout
 
 import (
 	"context"
+	"errors"
 	"net"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestDiagnosticCodesAndSnapshotIsolation(t *testing.T) {
+	for e, want := range map[error]string{nil: "", errMismatch: "echo_mismatch", errHTTPStatus: "http_status", context.DeadlineExceeded: "probe_timeout", errors.New("private URL"): "probe_failed"} {
+		if got := probeReason(e); got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	g := &gate{checking: true, report: CheckReport{Started: time.Now().Add(-time.Second), Slot: "green", Reuse: true}}
+	g.slots = [2]*slot{{name: "blue"}, {name: "green"}}
+	g.note("degraded", 0)
+	before := g.snapshot()
+	g.note("ready", 2)
+	if before.Check.Reason != "degraded" || !before.Check.Reuse || before.Check.Elapsed < 900 || g.snapshot().Check.Passed != 2 {
+		t.Fatal(before)
+	}
+}
 
 func TestSnapshotDrainAndFailure(t *testing.T) {
 	c, d := net.Pipe()

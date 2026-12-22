@@ -23,12 +23,17 @@ For a longer run, increase both the workload duration and Go's timeout, for exam
   and 100 kB sent per tick. One profile is down for four ticks every twenty ticks.
   An independent read checks persisted state every ten ticks when clean and again
   after flushing. The final directory must contain exactly one file.
-- The reported periodic bytes sum the sizes of snapshots written during observation.
-  This excludes the initial seed and final flush. It describes logical file writes,
-  not device-level I/O. The journal rewrites a complete snapshot on each save.
-  Frequent transitions can increase write volume even with bounded retention.
+- Periodic bytes count the actual checkpoint or delta payload on each successful
+  save, excluding the initial seed and final flush. They measure logical writes,
+  not device I/O. On the previous build every save rewrote the full checkpoint.
+- The current writer uses an atomic delta of at most 1 MiB, tied to the checkpoint
+  by its SHA-256 digest. A new checkpoint supersedes an interrupted cleanup.
+  Checkpoints occur on first save, after 30 minutes of changes, on structural
+  changes, on reaching the delta limit, or on clean shutdown with pending data.
+  Keep both files together for recovery after an unclean stop. Older binaries
+  read only the checkpoint. Do not copy a running journal as a consistent backup.
 
-## Local sample
+## Previous full-snapshot writer
 
 Windows amd64, Go 1.27.4, GOMAXPROCS=2. Both tests passed. The compiled Go test
 process was sampled from PowerShell every 500 ms. CPU and working set include
@@ -51,3 +56,33 @@ This is a short journal stress test with synthetic counters. It does not measure
 network throughput, end-to-end availability, or full daemon resource consumption.
 It cannot establish long-term leak freedom. Repeat on the intended OS and storage
 before setting a capacity budget.
+
+## Ten-minute comparison
+
+Same Windows host, 16 seeded profiles, 600 observations and 61 reads each.
+The previous run used the full writer at a6ce481. The delta run used 414c418.
+The later idle-shutdown fix affects the final flush, outside this metric.
+
+| Metric | Full writer | Delta writer |
+| --- | ---: | ---: |
+| Periodic saves | 66 | 67 |
+| Periodic bytes | 149,213,516 | 2,891,790 |
+| Initial checkpoint bytes | 2,258,186 | 2,235,146 |
+| Final checkpoint bytes | 2,263,249 | 2,240,384 |
+| Heap after GC, bytes | 2,329,832 | 2,332,008 |
+
+This workload wrote 98.06% fewer periodic bytes. Timestamp encoding and timing
+vary between runs. The result does not predict write amplification on disk,
+or behavior over many 30-minute checkpoint cycles.
+
+## Paired daemon traffic
+
+Build with `make build` and run `python3 -B tests/e2e/daemon_soak.py bin/raah-daro --seconds 900`
+on disposable Linux. Two unprivileged loopback daemons exchange checked random
+payloads through a local echo service. One stream stays open and a new connection
+is exercised about once per second. The summary includes process CPU seconds,
+resident bytes, file descriptors and sampled Go scheduler counts. Scheduler
+tracing adds overhead; a short stable run is not a long-term leak guarantee.
+The separate hosted systemd test uses the installed rc.1 payload and measures
+recovery across real service restarts. Never run that installer test on a host
+with existing state.

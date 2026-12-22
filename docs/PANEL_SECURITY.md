@@ -121,3 +121,17 @@ In `rd`, open Manage → 9 to view Telegram delivery settings, change the event
 filters or adjust the cooldown (1–86400 seconds). Confirm the save, then restart
 the bot separately to apply it. Protect the backup as carefully as the original
 because it may contain the bot credential.
+
+### Reading incident order
+
+For live comparisons only, the panel considers the latest pair of completed
+outages. It requires more than 30 seconds of overlap and the first recorded
+outage to precede the other side's last healthy sample by more than 30 seconds.
+Ambiguous overlaps and missing observations do not establish the order. Moderate
+confidence means that a node *reported* failure earlier. This cannot identify
+the cause of the failure. File comparisons cannot verify clock alignment.
+
+Press `D` at the terminal home menu for status, 24-hour totals, gaps, the latest
+observed outage and alert queue. Use Enter to refresh, N/P for pages, 8 for
+history, 9 for alerts and 0 to return. Local history can include a private
+`usage-history.json.delta` file. See [journal recovery](USAGE_SOAK.md).

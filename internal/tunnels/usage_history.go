@@ -224,7 +224,10 @@ func (j *usageJournal) appendPoint(name string, c *usageCursor) {
 
 func (j *usageJournal) save(now time.Time, force bool) {
 	// Coalesce rapid flaps without dropping their individual observations.
-	if !j.dirty || !force && !now.Before(j.lastWrite) && now.Sub(j.lastWrite) < 2*time.Second {
+	if !j.dirty && !(force && len(j.delta.Profiles) > 0) {
+		return
+	}
+	if !force && !now.Before(j.lastWrite) && now.Sub(j.lastWrite) < 2*time.Second {
 		return
 	}
 	j.lastWrite = now

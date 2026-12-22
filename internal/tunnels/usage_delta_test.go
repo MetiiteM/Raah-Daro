@@ -48,3 +48,23 @@ func TestUsageDeltaCheckpoint(t *testing.T) {
 		t.Fatal("overwrote malformed journal")
 	}
 }
+
+func TestUsageShutdownCompactsIdleDelta(t *testing.T) {
+	dir := t.TempDir()
+	j := openUsageJournal(dir, t.Errorf)
+	now := time.Now().UTC()
+	j.observe([]Status{{Name: "idle", State: "UP"}}, nil, now.Add(-time.Minute))
+	j.observe([]Status{{Name: "idle", State: "DOWN"}}, nil, now)
+	if j.dirty || len(j.delta.Profiles) == 0 {
+		t.Fatal("expected a persisted delta")
+	}
+	j.finish()
+	if _, err := os.Stat(j.path + ".delta"); !os.IsNotExist(err) {
+		t.Fatal("unmerged delta after clean shutdown")
+	}
+	h, err := ReadUsageHistory(dir)
+	must(t, err)
+	if len(h.Profiles["idle"]) != 2 {
+		t.Fatal(h)
+	}
+}

@@ -203,9 +203,23 @@ func TestPanelSecretBasePathStealthAndSelfSignedTLS(t *testing.T) {
 		t.Fatalf("expected new random base_path and redirect_url, got %+v", setOut)
 	}
 
-	// Wait briefly for 180ms hot rebind to finish, then check new address works
-	time.Sleep(350 * time.Millisecond)
-	newOrigin := "https://" + srv.Addr().String()
+	// Wait for the advertised listener, not a fixed scheduler delay. Never
+	// accidentally check the old port during asynchronous certificate setup.
+	target, err := url.Parse(redirURL)
+	if err != nil || target.Scheme != "https" || target.Path != newBP || "https://"+target.Host == origin {
+		t.Fatalf("unexpected listener redirect %q", redirURL)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if addr := srv.Addr(); addr != nil && addr.String() == target.Host {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("panel did not switch to advertised address %s", target.Host)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	newOrigin := "https://" + target.Host
 	respNew, err := cli.Get(newOrigin + newBP + "api/v1/status")
 	if err != nil {
 		t.Fatalf("GET new hot-rebound panel endpoint %s: %v", newOrigin+newBP, err)

@@ -111,6 +111,8 @@ func (s *slot) start(bin string, digest [32]byte) error {
 	}
 	_ = l.Close()
 	cmd := exec.Command(bin, "daemon", "--dir", s.dir, "--status-interval", "0")
+	// Scope the default to worker processes. Never rewrite a slot's YAML.
+	cmd.Env = append(os.Environ(), "RAAH_DARO_ROLLOUT_WORKER=1")
 	cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
 	if err := cmd.Start(); err != nil {
 		return err

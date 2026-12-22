@@ -112,11 +112,22 @@ func (i *instance) owns(b binding) bool {
 	return false
 }
 
+// A single ordered TCP session couples all pinned clients during drain.
+// Preserve explicit pool sizes, non-default presets and all other modes.
+func workerPool(p Profile, carrier string, configured int) int {
+	if p.Direction == "direct" && carrier == transport.CarrierTCPTLS && p.Mode != "l3" && !p.CarryUDP &&
+		p.Fine.Pool == 0 && (p.Preset == "" || p.Preset == "balance") && os.Getenv("RAAH_DARO_ROLLOUT_WORKER") == "1" {
+		return 4
+	}
+	return configured
+}
+
 func (g *group) prepare(ctx context.Context, p Profile, old *instance) (*instance, error) {
 	cfg, ep, e := p.config()
 	if e != nil {
 		return nil, e
 	}
+	cfg.PoolSize = workerPool(p, ep.Carrier, cfg.PoolSize)
 	paired, ok := g.peers.GetPeer(p.Peer)
 	if !ok || paired.Status == "revoked" {
 		return nil, fmt.Errorf("peer %q not paired or revoked", p.Peer)

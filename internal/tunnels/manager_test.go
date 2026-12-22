@@ -331,3 +331,20 @@ func TestFileReload(t *testing.T) {
 	must(t, e)
 	probe.Close()
 }
+
+func TestWorkerPoolScope(t *testing.T) {
+	p := Profile{Direction: "direct", Preset: "balance"}
+	t.Setenv("RAAH_DARO_ROLLOUT_WORKER", "")
+	if workerPool(p, "tcp-tls", 1) != 1 {
+		t.Fatal("ordinary daemon changed")
+	}
+	t.Setenv("RAAH_DARO_ROLLOUT_WORKER", "1")
+	if workerPool(p, "tcp-tls", 1) != 4 || workerPool(p, "quic", 1) != 1 {
+		t.Fatal("unexpected worker defaults")
+	}
+	for _, other := range []Profile{{Direction: "reverse"}, {Direction: "direct", Fine: Tune{Pool: 1}}, {Direction: "direct", Preset: "turbo"}, {Direction: "direct", CarryUDP: true}, {Direction: "direct", Mode: "l3"}} {
+		if workerPool(other, "tcp-tls", 2) != 2 {
+			t.Fatalf("override changed: %+v", other)
+		}
+	}
+}

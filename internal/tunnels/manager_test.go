@@ -362,8 +362,17 @@ func TestProfileResumeScope(t *testing.T) {
 		t.Fatal("unrequested reverse resume")
 	}
 	p.Direction = "direct"
+	t.Setenv("RAAH_DARO_ROLLOUT_RESUME_TCP", "")
+	if resumeEnabled(plain, p, "tcp-tls") {
+		t.Fatal("supervised resume must default to off")
+	}
+	t.Setenv("RAAH_DARO_ROLLOUT_RESUME_TCP", "1")
 	if !resumeEnabled(plain, p, "tcp-tls") {
-		t.Fatal("missing supervised resume")
+		t.Fatal("missing supervised opt-in")
+	}
+	t.Setenv("RAAH_DARO_ROLLOUT_WORKER", "")
+	if resumeEnabled(plain, p, "tcp-tls") || !resumeEnabled(enabled, p, "tcp-tls") {
+		t.Fatal("ordinary daemon requires its own opt-in")
 	}
 	p.CarryUDP = true
 	if resumeEnabled(enabled, p, "tcp-tls") {

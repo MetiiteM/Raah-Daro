@@ -295,7 +295,8 @@ func resumeEnabled(ctx context.Context, p Profile, carrier string) bool {
 	if p.Mode == "l3" || p.CarryUDP || carrier != transport.CarrierTCPTLS {
 		return false
 	}
-	return ctx.Value(resumeKey{}) == true || (p.Direction == "direct" && os.Getenv("RAAH_DARO_ROLLOUT_WORKER") == "1")
+	return ctx.Value(resumeKey{}) == true || (p.Direction == "direct" &&
+		os.Getenv("RAAH_DARO_ROLLOUT_WORKER") == "1" && os.Getenv("RAAH_DARO_ROLLOUT_RESUME_TCP") == "1")
 }
 
 // Watch retains the last valid configuration on read/parse errors.

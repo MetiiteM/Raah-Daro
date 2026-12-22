@@ -33,7 +33,10 @@ slot. Active streams remain on their original session. Readiness still
 requires UP and two valid replies. A shared network outage can affect all
 sessions. Allow capacity for two sessions per slot on both peers.
 
-The supervised direct worker advertises TCP resume for TCP-only profiles.
+TCP Resume defaults to off. To opt in, set `RAAH_DARO_ROLLOUT_RESUME_TCP=1`
+in the direct supervisor environment before starting it. For the standard
+unit, put this on its own line in `/etc/raah-daro/daemon.env`. Restart the
+supervisor during maintenance to apply changes.
 Enable `--resume-tcp` on the reverse daemon to negotiate it for named
 TCP/TLS profiles. When both ends support resume, an unacknowledged frame
 can be retried on another eligible authenticated session for the same peer.

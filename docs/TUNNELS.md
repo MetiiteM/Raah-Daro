@@ -194,7 +194,9 @@ in `/etc/raah-daro/daemon.env`. Applying changed arguments requires restarting
 the relevant daemon during maintenance. Remove that flag to opt out.
 
 A [supervised direct worker](GRACEFUL_UPDATES.md#tcp-session-isolation)
-already advertises support. The opposite daemon must opt in. Mixed UDP and
+defaults to off too. To opt in, set `RAAH_DARO_ROLLOUT_RESUME_TCP=1` in the
+supervisor environment and restart it during maintenance. The opposite
+daemon must opt in with `--resume-tcp`. Mixed UDP and
 L3 profiles do not participate. No YAML resume flag is required. Use
 `fine_tune: {pool_size: 2}` on a direct profile to keep a second session
 available. Explicit pool sizes override the supervised default.

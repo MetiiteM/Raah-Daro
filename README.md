@@ -48,7 +48,7 @@ Use **G** in `rd` to check existing Blue and Green profiles and prepare a
 The web panel also shows worker health, versions, open streams and pending
 approvals. See [capacity tests](docs/CAPACITY.md) for local load measurements.
 
-For bulk transfers, start with TCP Resume disabled. For long-lived connections
+TCP Resume is off by default, including during graceful updates. For long-lived connections
 on unstable links, test [negotiated Resume](docs/TUNNELS.md#tcp-resume)
 on both endpoints. It needs a surviving session to recover a stalled stream
 and can substantially reduce single-stream throughput.

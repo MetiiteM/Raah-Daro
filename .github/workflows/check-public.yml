@@ -1,0 +1,41 @@
+name: Verify published v2.0.3
+on:
+  push:
+    branches: [qa/public-install-v203]
+permissions:
+  contents: read
+jobs:
+  public-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify public one-line installation on a fresh hosted VM
+        env:
+          LAB: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::Public install check failed at line $LINENO"' ERR
+          test "$LAB" = github-hosted
+          test ! -e /usr/local/bin/raah-daro
+          test ! -e /etc/raah-daro
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/MetiiteM/Raah-Daro/releases/download/v2.0.3/SHA256SUMS" -o SHA256SUMS
+          for i in {1..25}; do
+            if curl -fsSL https://api.github.com/repos/MetiiteM/Raah-Daro/releases/latest | jq -e --arg t "v2.0.3" '.tag_name == $t' &&
+              curl -fsSL https://raw.githubusercontent.com/MetiiteM/Raah-Daro/main/install.sh -o install.sh &&
+              grep '  install.sh$' SHA256SUMS | sha256sum -c -; then break; fi
+            test "$i" -lt 25
+            sleep 12
+          done
+          sudo bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/MetiiteM/Raah-Daro/main/install.sh)' 2> >(while read -r line; do echo "::warning::$line"; done)
+          test "$(readlink -f /usr/local/bin/rd)" = /usr/local/bin/raah-daro
+          if ! test -f /etc/raah-daro/daemon.env; then echo "::notice::Unprivileged config check denied"; fi
+          sudo stat -c '::notice::Config directory %a %U %G' /etc/raah-daro
+          sudo test -f /etc/raah-daro/daemon.env
+          test "$(systemctl show raah-daro.service -p User --value)" = raah-daro
+          info=$(sudo /usr/local/bin/rd version --json)
+          printf '%s\n' "$info"
+          jq -e --arg tag "v2.0.3" --arg sha "e69642f6b177d2ebd9ff81aaf9f8cf408dce57aa" '.version == $tag and (.commit as $c | ($c | length) >= 7 and ($sha | startswith($c)))' <<< "$info"
+          digest=$(sha256sum /usr/local/bin/raah-daro | cut -d' ' -f1)
+          grep -Fx "$digest  raah-daro-linux-amd64" SHA256SUMS
+          echo "::notice title=Public install verified::v2.0.3 linux-amd64 $digest"

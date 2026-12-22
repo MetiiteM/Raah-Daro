@@ -98,7 +98,7 @@ function renderTunnels() {
   state.tunnels.forEach((tn) => {
     const quotaPct = tn.quota_gb > 0 ? Math.min(100, (Number(tn.used_bytes || 0) / (tn.quota_gb * 1e9)) * 100) : 0;
     const fillCls = "quota-fill" + (quotaPct >= 90 ? " crit" : quotaPct >= 70 ? " warn" : "");
-    const card = h("article", { class: "tunnel-card" },
+    const card = h("article", { class: "tunnel-card","aria-label":tn.name },
       h("div", { class: "tc-head" },
         h("div", { class: "tc-name ltr-val", text: tn.name }),
         badge(tn.state || "OFF")
@@ -110,13 +110,14 @@ function renderTunnels() {
       ),
       muted(tn.endpoint + (tn.peer_ip ? "  ⇄  " + tn.peer_ip : "")),
       h("div", { class: "tc-stats" },
-        stat("RTT / Jitter",(tn.rtt > 0 ? tn.rtt.toFixed(1) : "—") + " / " + (tn.jitter > 0 ? tn.jitter.toFixed(1) : "—") + " ms"),
-        stat("Loss / Retx",Number(tn.loss || 0).toFixed(1) + "% / " + Number(tn.retransmit_pct || 0).toFixed(1) + "%"),
-        stat("Speed ↓/↑",Number(tn.down || 0).toFixed(1) + " / " + Number(tn.up || 0).toFixed(1) + " Mbps"),
-        stat("Uptime",fmtUptime(tn.uptime_sec))
+        stat(fa("تأخیر / نوسان","RTT / Jitter"),(tn.rtt > 0 ? tn.rtt.toFixed(1) : "—") + " / " + (tn.jitter > 0 ? tn.jitter.toFixed(1) : "—") + " ms"),
+        stat(fa("افت / ارسال مجدد","Loss / Retx"),Number(tn.loss || 0).toFixed(1) + "% / " + Number(tn.retransmit_pct || 0).toFixed(1) + "%"),
+        stat(fa("سرعت ↓/↑","Speed ↓/↑"),Number(tn.down || 0).toFixed(1) + " / " + Number(tn.up || 0).toFixed(1) + " Mbps"),
+        stat(fa("مدت فعالیت","Uptime"),fmtUptime(tn.uptime_sec))
       ),
       tn.quota_gb > 0 ? h("div", null,
-        muted("Quota: " + fmtBytes(tn.used_bytes) + " / " + tn.quota_gb + " GB (" + quotaPct.toFixed(0) + "%)"),
+        h("div",{class:"muted"},quotaPct>=100?fa("سهمیه تمام شد","Limit reached"):fa("مصرف","Usage")," · ",
+          h("bdi",{dir:"ltr",text:fmtBytes(tn.used_bytes)+" / "+tn.quota_gb+" GB ("+Math.floor(quotaPct)+"%)"})),
         h("div", { class: "quota-bar" }, h("div", { class: fillCls, style: "width:" + quotaPct.toFixed(1) + "%" }))
       ) : null,
       h("div", { class: "tc-actions" },
@@ -151,7 +152,7 @@ function openNewTunnelModal(pf={}) {
   const dir = select(["reverse","direct"],pf.direction);
   const proto = select(TRANSPORTS,pf.protocol);
   const wire = select(["fake-tcp","udp"]);
-  const wp = field("Wire Profile",wire);
+  const wp = field(fa("پروفایل انتقال","Wire profile"),wire);
   const host = input("0.0.0.0");
   const port = input(0,"number",{min:1,max:65535});
   proto.onchange = () => {
@@ -168,7 +169,7 @@ function openNewTunnelModal(pf={}) {
     const data = {name:name.value.trim(),direction:dir.value,
       endpoint:buildEndpoint(proto.value,host.value.trim(),+port.value),carry_udp:true,enabled:true};
     if (!wp.hidden) data.wire_profile=wire.value;
-    if (proto.value==="l3") Object.assign(data,{mode:"l3",tun_name:"rdtun0",tun_cidr:"10.200.0.1/30",peer_cidr:"10.200.0.2/30",mtu:1380});
+    if (proto.value==="l3") Object.assign(data,{carry_udp:false,mode:"l3",tun_name:"rdtun0",tun_cidr:"10.200.0.1/30",peer_cidr:"10.200.0.2/30",mtu:1380});
     return data;
   });
 }
@@ -184,11 +185,12 @@ function editor(tn,initial,preset,fields,read) {
   const mss = input(initial.tcp_mss_clamp || 0,"number",{min:0});
   const title = tn ? t("edit")+" · "+tn.name : t("new_tunnel");
   const body = [...fields,field(fa("پیش‌تنظیم","Preset"),preset),
-    pair(field(fa("سهمیه","Quota")+" GB (0=∞)",quota),field("TCP MSS (0=auto)",mss))];
+    pair(field(fa("سهمیه (GB) · صفر یعنی نامحدود","Quota (GB) · 0 for unlimited"),quota),field(fa("TCP MSS · صفر یعنی خودکار","TCP MSS · 0 for auto"),mss))];
   const form = () => openModal(title+" · 1/2",body,[cancel(),review]);
   const review = action(t("review_changes"),async () => {
     for (const el of $("modal-body").querySelectorAll("input")) if (!el.reportValidity()) return;
     const data = {...read(),preset:preset.value.trim(),quota_gb:+quota.value,tcp_mss_clamp:+mss.value};
+    if((tn||data).mode==="l3"&&(data.tcp_mss_clamp||data.preset!=="balance"))return toast(fa("برای L3 حالت balance و MSS صفر را انتخاب کنید.","L3 requires balance and zero MSS."),"err");
     if (tn) {
       for (const k in data) if (data[k]===tn[k] || (k==="preset" && !tn.preset && data[k]==="balance") ||
         (k==="tcp_mss_clamp" && !tn[k] && !data[k])) delete data[k];
@@ -202,10 +204,11 @@ function editor(tn,initial,preset,fields,read) {
       const dry = await api(url+"?dry_run=true",opts);
       if (!review.isConnected || $("modal-backdrop").classList.contains("hidden") || !dry?.dry_run) return;
       const labels = {name:"نام",direction:"جهت",endpoint:"نشانی",carry_udp:"انتقال UDP",enabled:"فعال",preset:"پیش‌تنظیم",quota_gb:"سهمیه (GB)",tcp_mss_clamp:"TCP MSS"};
+      Object.assign(labels,{wire_profile:"پروفایل انتقال",mode:"حالت",tun_name:"نام رابط",tun_cidr:"شبکهٔ رابط",peer_cidr:"شبکهٔ همتا"});
       const changes = Object.entries(data).filter(([k])=>k!=="revision").map(([k,v]) =>
-        h("div",{class:"diff-row"},h("strong",{text:fa(labels[k]||k,k)}),
+        h("div",{class:"diff-row"},h("strong",{text:fa(labels[k]||k,k.replaceAll("_"," "))}),
           tn && h("bdi",{class:"muted",text:String(tn[k]??"—")+" →"}),
-          h("bdi",{class:"ltr-val",text:String(v)})));
+          h("bdi",{text:typeof v==="boolean"?v?fa("بله","Yes"):fa("خیر","No"):String(v)})));
       const save = action(t("apply"),async () => {
         save.disabled=true;
         try {
@@ -230,9 +233,10 @@ async function toggleTunnel(tn) {
 
 
 function openImportModal() {
-  const ta = h("textarea", { class: "input ltr-val", rows: "4", placeholder: "rd://..." });
-  const resBox = h("div", { class: "hidden" });
+  const ta = h("textarea", { class: "input ltr-val", rows: "4", placeholder: "rd://...",spellcheck:"false",autocomplete:"off",required:true });
+  const resBox = h("div", { class: "hidden",role:"status" });
   const applyBtn = action(t("apply"), async () => {
+    if (!ta.reportValidity()) return;
     try {
       const res = await api("/api/v1/tunnels/import", { method: "POST", body: { link: ta.value.trim(), role: "secondary" } });
       clear(resBox);
@@ -242,11 +246,11 @@ function openImportModal() {
         badge(hs.code || "IMPORTED"),
         "  " + (hs.detail || "")
       ));
-      toast("Imported " + ((res.profile && res.profile.name) || ""));
+      toast(fa("وارد شد · ","Imported ") + (res.profile?.name || ""));
       await loadAll();
     } catch (e) { toast(e.message, "err"); }
   });
-  openModal(t("import_rd"), [field("rd:// Setup Link",ta), resBox],
+  openModal(t("import_rd"), [field(fa("لینک راه‌اندازی","Setup link"),ta), resBox],
     [cancel(), applyBtn]);
 }
 
@@ -255,135 +259,46 @@ async function openShareModal(name) {
     const data = await api(pathFor(name) + "/link");
     const cmd = "sudo rd addtunnel '" + data.link + "'";
     const nodes = [
-      data.qr_data_uri ? h("img", { class: "qr-img", src: data.qr_data_uri, alt: "QR code" }) : null,
+      data.qr_data_uri ? h("img", { class: "qr-img", src: data.qr_data_uri, alt: fa("کد اتصال","Setup QR code") }) : null,
       h("div", { class: "code-box", text: data.link }),
       h("div", { class: "code-box", text: cmd })
     ];
     openModal(t("share_qr") + " — " + name, nodes, [
-      action("Copy rd://",()=>copyText(data.link),"ghost",false),
-      action("Copy CLI",()=>copyText(cmd),"amber",false)
+      action(t("copy")+" rd://",()=>copyText(data.link),"ghost",false),
+      action(fa("کپی دستور","Copy command"),()=>copyText(cmd),"amber",false)
     ]);
   } catch (e) { toast(e.message, "err"); }
 }
 
 function confirmDelete(name) {
-  openModal(t("del") + " — " + name, [h("p", { class: "muted", text: "Atomically remove tunnel from tunnels.yaml (.bak saved)?" })], [
+  openModal(t("del") + " — " + name, [h("p", { class: "muted", text: fa("این تونل از تنظیمات حذف شود؟ یک نسخهٔ پشتیبان ذخیره می‌شود.","Delete this tunnel from tunnels.yaml? A backup will be saved.") })], [
     cancel(),
     action(t("del"), async () => {
       try {
         await api(pathFor(name), { method: "DELETE" });
         closeModal();
-        toast("Deleted " + name);
+        toast(fa("حذف شد · ","Deleted ") + name);
         await loadAll();
       } catch (e) { toast(e.message, "err"); }
     }, "danger")
   ]);
 }
 
-function renderCoordSnapshot(snap) {
-  state.coordSnap = snap;
-  if (!snap) return;
-  const codeBox = $("coord-code-box");
-  if (snap.join_command) {
-    clear(codeBox);
-    codeBox.classList.remove("hidden");
-    codeBox.append(h("div", { text: snap.join_command }));
-    codeBox.append(action(t("copy"),()=>copyText(snap.join_command),"ghost btn-sm",false));
-  }
-  const meta = $("coord-meta");
-  clear(meta);
-  if (snap.host) meta.append(h("span", { class: "pill pill-cyan ltr-val", text: snap.host + " <-> " + (snap.peer_addr || "waiting") }));
-  meta.append(h("span", { class: "pill pill-amber ltr-val", text: (snap.depth || "standard") + "/" + (snap.direction_scope || "both") }));
-  meta.append(h("span", { class: "pill pill-amber ltr-val", text: "Phase: " + (snap.phase || "idle") + " " + (snap.percent || 0) + "%" }));
-  if (snap.elapsed_sec > 0) meta.append(h("span", { class: "pill pill-info ltr-val", text: snap.elapsed_sec + "s" }));
-  if (snap.path_mtu > 0) meta.append(h("span", { class: "pill pill-emerald ltr-val", text: "MTU " + snap.path_mtu + " / MSS " + (snap.tcp_mss_clamp || 0) }));
-  meta.append(h("span", { class: "muted ltr-val", text: "UP=Dialer->Listener · DOWN=Listener->Dialer" }));
-
-  renderCoordTable($("coord-rev-table"), snap.reverse_rows || []);
-  renderCoordTable($("coord-dir-table"), snap.direct_rows || []);
-
-  const win = $("coord-winner");
-  clear(win);
-  if (snap.done && snap.best && (snap.best.best_reverse || snap.best.best_direct)) {
-    win.classList.remove("hidden");
-    const br = snap.best.best_reverse;
-    const bd = snap.best.best_direct;
-    win.append(h("div", { class: "card-head" }, h("h3", { class: "ltr-val", text: "BEST SETTINGS" })));
-    if (br) win.append(muted("Best Reverse: " + br.protocol + " · RTT " + Number(br.rtt_ms || 0).toFixed(1) + "ms · Score " + br.score));
-    if (bd) win.append(muted("Best Direct: " + bd.protocol + " · RTT " + Number(bd.rtt_ms || 0).toFixed(1) + "ms · Score " + bd.score));
-    const pick = snap.best.recommended_direction === "direct" && bd ? bd : br || bd;
-    const pickDir = pick === bd ? "direct" : "reverse";
-    win.append(h("div", { class: "btn-row", style: "margin-top:12px" },
-      action(t("create_winner"), () => {
-        switchView("tunnels");
-        openNewTunnelModal({ protocol: pick.protocol, direction: pickDir, preset: snap.best.recommended_preset || "balance", tcp_mss_clamp: snap.best.tcp_mss_clamp || 0 });
-      })
-    ));
-  } else {
-    win.classList.add("hidden");
-  }
-}
-
-function renderCoordTable(el, rows) {
-  clear(el);
-  if (!rows.length) {
-    el.append(h("p", { class: "muted", text: "Waiting for coordinator measurements…" }));
-    return;
-  }
-  const metric = (n,unit="") => n>0?n.toFixed(1)+unit:"—";
-  const cell = text => h("td",{class:"ltr-val",text});
-  const bodyRows = rows.map(r => h("tr",null,
-    cell(r.protocol),h("td",null,badge(r.status||"PENDING")),
-    cell(metric(r.rtt_ms," ms")),cell(metric(r.jitter_ms," ms")),cell(Number(r.loss_pct||0).toFixed(1)+"%"),
-    cell(metric(r.up_mbps)),cell(metric(r.down_mbps)),cell(String(r.score||0)),cell(r.detail||"")));
-  el.append(h("table", null,
-    h("thead", null, h("tr", null, ["Protocol", "Status", "RTT", "Jitter", "Loss", "Up", "Down", "Score", "Note"].map((lbl) => { return h("th", { text: lbl }); }))),
-    h("tbody", null, bodyRows)
-  ));
-}
-
-function stopCoordPoll() {
-  if (state.coordPoll) { clearInterval(state.coordPoll); state.coordPoll = null; }
-}
-
-function startCoordPoll() {
-  if (state.coordPoll) return;
-  state.coordPoll = setInterval(async () => {
-    try {
-      const s = await api("/api/v1/test/status");
-      if (s && s.phase) {
-        renderCoordSnapshot(s);
-        if (s.done) stopCoordPoll();
-      }
-    } catch (_) {}
-  }, 1000);
-}
-
-function connectCoordSSE() {
-  api("/api/v1/test/status").then((s) => {
-    if (s && s.phase && s.phase !== "idle") renderCoordSnapshot(s);
-  }).catch(() => {});
-  if (state.sse) return;
-  try {
-    state.sse = new EventSource(apiURL("/api/v1/test/stream"), { withCredentials: true });
-    state.sse.onmessage = (ev) => {
-      stopCoordPoll();
-      try {
-        const s = JSON.parse(ev.data);
-        renderCoordSnapshot(s);
-        if (s.done && state.sse) { state.sse.close(); state.sse = null; }
-      } catch (_) {}
-    };
-    state.sse.onerror = () => {
-      if (state.sse) { state.sse.close(); state.sse = null; }
-      if (!state.coordSnap || !state.coordSnap.done) startCoordPoll();
-    };
-  } catch (_) {
-    startCoordPoll();
-  }
+let stopTest=()=>{};
+let testID=0;
+async function showTest(){
+  const id=++testID;
+  stopTest();
+  try{
+    const mod=await import("./measurements.js");
+    if(id===testID&&state.view==="test")stopTest=mod.connect({$,h,state,t,fa,api,apiURL,action,badge,clear,muted,copyText,toast,switchView,openNewTunnelModal,applyControlPermission});
+  }catch(e){$("coord-meta").textContent=e.message;}
 }
 
 async function renderSettings() {
+  document.querySelectorAll(".subtab").forEach(b=>{
+    b.ariaSelected=String(b.classList.toggle("active",b.dataset.subtab===state.subtab));
+  });
   const box = h("div");
   $("settings-body").replaceChildren(box);
   if (state.subtab === "doctor") {
@@ -394,26 +309,9 @@ async function renderSettings() {
     } catch(e) { box.textContent=e.message; }
     return;
   }
-  if (state.subtab === "proxy") {
-    try {
-      const st = await api("/api/v1/proxy/status");
-      const kind = select(["socks5","http"],st.kind);
-      const bind = input(st.bind || "127.0.0.1:1080");
-      for (const el of [kind,bind]) {
-        el.dataset.control="";
-        applyControlPermission(el);
-      }
-      const toggle = (op,color) => action(t(op),async () => {
-        try {
-          const body = op==="enable"?{action:op,kind:kind.value,bind:bind.value.trim()}:{action:op};
-          await api("/api/v1/proxy",{method:"POST",body});
-          if(box.isConnected) renderSettings();
-        } catch(e) { toast(e.message,"err"); }
-      },color);
-      box.append(muted("Enabled: "+Boolean(st.enabled)+" · "+(st.bind||"—")),
-        pair(field("Kind",kind),field("Bind",bind)),
-        h("div",{class:"btn-row"},toggle("enable"),toggle("disable","danger")));
-    } catch(e) { box.textContent=e.message; }
+  if(state.subtab==="proxy"){
+    try{await (await import("./proxy.js")).proxy({api,fa,h,field,pair,action,input,select,applyControlPermission,renderSettings,t},box);}
+    catch(e){box.textContent=e.message;}
     return;
   }
   if (state.subtab === "access") {

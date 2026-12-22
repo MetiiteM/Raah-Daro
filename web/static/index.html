@@ -12,7 +12,7 @@
 <div class="brand-mark">
 <svg width="34" id="logo" aria-hidden="true" viewBox="0 0 48 48"><path fill="#56E7BF" d="M3 43V23A21 21 0 0 1 45 23V43H35V23A11 11 0 0 0 13 23V43Z"/><path fill="#B5FFEA" d="M16 43C16 33 30 31 22 19C37 30 23 34 29 43Z"/></svg>
 <span>Raah•Daro</span>
-<span class="ver-pill ltr-val">v2.0</span>
+<button id="login-lang" class="btn btn-ghost btn-sm" type="button">EN / فارسی</button>
 </div>
 <h1 id="auth-title" data-i18n="login_title"></h1>
 <p class="muted" data-i18n="login_sub"></p>
@@ -97,7 +97,7 @@
 <div class="card">
 <div class="card-head"><h3 data-i18n="host_iran"></h3></div>
 <label class="field"><span data-i18n="iran_pub_ip"></span><input id="coord-host-ip" class="input ltr-val" type="text" placeholder="203.0.113.10"></label>
-<div class="split-grid"><label class="field"><span>Depth</span><select id="coord-depth" class="input ltr-val"><option value="quick">quick (~15s)</option><option value="standard" selected>standard (~45s)</option><option value="deep">deep (~2m)</option></select></label><label class="field"><span>Scope</span><select id="coord-scope" class="input ltr-val"><option value="both" selected>both</option><option value="reverse">reverse</option><option value="direct">direct</option></select></label></div>
+<div class="split-grid"><label class="field"><span data-i18n="depth"></span><select id="coord-depth" class="input ltr-val"><option value="quick">quick (~15s)</option><option value="standard" selected>standard (~45s)</option><option value="deep">deep (~2m)</option></select></label><label class="field"><span data-i18n="scope"></span><select id="coord-scope" class="input ltr-val"><option value="both" selected>both</option><option value="reverse">reverse</option><option value="direct">direct</option></select></label></div>
 <div class="btn-row">
 <button id="btn-coord-start" class="btn btn-amber" data-i18n="start_test"></button>
 <button id="btn-coord-stop" class="btn btn-ghost" data-i18n="stop_test"></button>
@@ -113,11 +113,11 @@
 <div id="coord-meta" class="meta-strip"></div>
 <div id="coord-winner" class="card winner-card hidden"></div>
 <div class="card">
-<div class="card-head"><h3 class="ltr-val">Reverse (Kharej → Iran)</h3></div>
+<div class="card-head"><h3 data-i18n="rev" ></h3></div>
 <div id="coord-rev-table" class="table-wrap"></div>
 </div>
 <div class="card">
-<div class="card-head"><h3 class="ltr-val">Direct (Iran → Kharej)</h3></div>
+<div class="card-head"><h3 data-i18n="dir" ></h3></div>
 <div id="coord-dir-table" class="table-wrap"></div>
 </div>
 </section>
@@ -141,7 +141,7 @@
 <button class="mnav-item" data-view="settings" data-i18n="nav_settings"></button>
 </nav>
 </div>
-<div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+<div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-labelledby="modal-title" aria-modal="true">
 <div class="modal-card">
 <div class="modal-head">
 <h3 id="modal-title"></h3>

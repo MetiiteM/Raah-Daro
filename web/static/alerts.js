@@ -24,7 +24,7 @@ export async function alerts({api,fa,h,field,pair,action},box) {
         s.has_token?fa("برای حفظ توکن خالی بگذارید","Leave blank to keep token"):"123456:…"});
     const delay=h("input",{class:"input ltr-val",type:"number",min:1,max:86400,value:s.cooldown_seconds,required:true});
     const picks=events.map(([key])=>check(!s.muted_events?.includes(key)));
-    const feedback=h("div",{role:"status",class:"muted",text:message});
+    const feedback=h("div",{role:"status","aria-atomic":"true",class:"muted",dir:"auto",text:message});
     const form=h("div",{class:"form-stack"});
     let dirty=false,busy=false;
     const saved=s.has_config&&s.has_token&&s.allowed_chat_ids?.length;
@@ -69,17 +69,23 @@ export async function alerts({api,fa,h,field,pair,action},box) {
     });
     test.disabled=!saved;
     service.disabled=!s.has_config;
-    form.addEventListener("input",()=>{dirty=test.disabled=service.disabled=true;});
+    form.addEventListener("input",()=>{
+      dirty=test.disabled=service.disabled=true;
+      feedback.className="muted";
+      feedback.textContent=fa("برای تست یا تغییر وضعیت سرویس، ابتدا تغییرات را ذخیره کنید.","Save changes before testing or changing service state.");
+    });
+    const states={active:"فعال",inactive:"غیرفعال",activating:"در حال شروع",deactivating:"در حال توقف",failed:"خطا",unknown:"نامشخص"};
     form.append(row(title(fa("ربات تلگرام","Telegram bot")),
-      h("span",{class:"pill "+(s.service_status==="active"?"pill-ok":"pill-warn"),text:s.service_status}),
+      h("span",{class:"pill "+(s.service_status==="active"?"pill-ok":s.service_status==="failed"?"pill-fail":"pill-warn"),
+        text:fa(states[s.service_status]||s.service_status,s.service_status)}),
       note(fa("در صف","Queued")+" · "+s.queue_count),reload),
       pair(card(choice(enabled,fa("فعال‌سازی ربات","Enable bot")),
         field(fa("توکن ربات","Bot token"),token),field(fa("شناسهٔ چت‌های مجاز","Authorized chat IDs"),ids),
-        note(fa("هر چت به فرمان‌های ربات دسترسی دارد. فقط شناسه‌های مورد اعتماد را وارد کنید.","Only add trusted chats. Each can use bot commands."))),
+        note(fa("شناسه‌ها را با ویرگول جدا کنید. هر چت به فرمان‌های ربات دسترسی دارد. فقط چت‌های مورد اعتماد را اضافه کنید.","Separate IDs with commas. Only add trusted chats. Each can use bot commands."))),
         card(title(fa("رویدادهای ارسالی","Notifications")),
           ...events.map(([,label],i)=>choice(picks[i],label)),
           field(fa("حداقل فاصلهٔ اعلان تغییر مسیر (ثانیه)","Route change cooldown (seconds)"),delay))),
-      note(fa("پس از ذخیره، ربات را مجدد اجرا یا متوقف کنید. پیام‌های صف برای رویدادهای خاموش حذف می‌شوند.","After saving, restart or stop the bot. Muted events are discarded from the queue.")),
+      s.can_edit&&note(fa("پس از ذخیره، ربات را مجدد اجرا یا متوقف کنید. پیام‌های صف برای رویدادهای خاموش حذف می‌شوند.","After saving, restart or stop the bot. Muted events are discarded from the queue.")),
       s.can_edit?row(save,test,service):note(fa("فقط خواندنی","Read only")),feedback);
     if(!s.can_edit) form.querySelectorAll("input").forEach(el=>el.disabled=true);
     box.replaceChildren(form);

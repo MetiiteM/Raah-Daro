@@ -8,7 +8,7 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
   const code = fa("کد شش‌رقمی","Six-digit code");
   const recovery = fa("کد بازیابی","Recovery code");
   const warning = fa("این مرورگر یا نشانی از کلید عبور پشتیبانی نمی‌کند.","Passkeys unavailable in this browser or origin.");
-  const feedback = h("div",{role:"status",dir:"auto"});
+  const feedback = h("div",{role:"status",dir:"auto","aria-atomic":"true"});
   const note = text => h("div",{class:"muted",dir:"auto",text});
   const group = (...children) => h("div",{class:"form-stack"},children);
   const buttons = (...children) => h("div",{class:"btn-row"},children);
@@ -122,7 +122,7 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
   const back=()=>button(t("cancel"),refresh);
   function showCodes(result) {
     const codes=result.recovery_codes;
-    if(!codes?.length) throw Error("No recovery codes returned");
+    if(!codes?.length) throw Error(fa("کد بازیابی دریافت نشد.","No recovery codes returned"));
     display(section(recovery,
       note(fa("هر کد یک بار قابل استفاده است. اکنون آن‌ها را در جایی امن ذخیره کنید. این فهرست دوباره نمایش داده نمی‌شود.",
         "Save these single-use codes securely now. They will not be displayed again.")),
@@ -136,7 +136,7 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
     const value=otp();
     display(section("TOTP",
       note(fa("کد را با برنامهٔ رمزساز اسکن کنید یا کلید را دستی وارد کنید.","Scan with your authenticator or enter the key manually.")),
-      h("img",{class:"qr-img",style:"width:100%",src:data.qr_svg_data_uri,alt:"TOTP QR"}),
+      h("img",{class:"qr-img",style:"width:100%",src:data.qr_svg_data_uri,alt:fa("کد راه‌اندازی برنامهٔ رمزساز","Authenticator setup QR code")}),
       h("code",{class:"code-box ltr-val",text:data.secret}),
       submit(t("enable"),async()=>showCodes(await panel("totp/enable",{secret:data.secret,code:value.value})))(field(code,value)),back()));
   }
@@ -176,7 +176,7 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
           note(fa("ورود ","Signed in ")+date(s.created)),
           note(fa("آخرین درخواست ","Last request ")+date(s.last_seen)),
           note(fa("انقضا ","Expires ")+date(s.expires)),
-          s.id===data.current?h("strong",{class:"pill pill-emerald",text:fa("همین نشست","Current")}):
+          s.id===data.current?h("strong",{class:"pill pill-emerald",style:"justify-self:start",text:fa("همین نشست","Current")}):
           button(fa("قطع نشست","Sign out"),()=>confirm(title,name,async()=>{
             await post("auth/sessions",{id:s.id});
             await sessions();
@@ -220,7 +220,7 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
         await refresh();
       })(field(fa("نام دستگاه","Device label"),label)));
     } else devices.append(note(elig.reason_text||warning));
-    display(h("div",{class:"split-grid",style:"gap:0 16px"},identity,second),devices);
+    display(h("div",{class:"split-grid",style:"gap:12px 16px"},identity,second),devices);
   }
   box.textContent="…";
   refresh().catch(e=>{box.textContent=e.message;});

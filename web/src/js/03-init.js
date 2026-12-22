@@ -9,6 +9,7 @@ function applyLang() {
   updateViewTitle();
   paintStatus();
   applyPermissions();
+  $("modal-close").ariaLabel=fa("بستن","Close");
 }
 
 function updateViewTitle() {
@@ -18,20 +19,21 @@ function updateViewTitle() {
 function switchView(view,logs=false) {
   stopMonitor();
   state.view = view;
+  window.scrollTo(0,0);
   ["dashboard", "tunnels", "test", "monitor", "settings"].forEach((v) => {
     $("view-" + v).classList.toggle("hidden", v !== view);
   });
   document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-view") === view);
+    btn.ariaCurrent=btn.classList.contains("active")?"page":null;
   });
   updateViewTitle();
   if (view === "monitor") monitor(logs);
   if (view === "dashboard") renderDashboard();
   if (view === "tunnels") renderTunnels();
-  if (view === "test") connectCoordSSE();
+  if(view==="test")showTest();else stopTest();
   if (view !== "settings") clear($("settings-body"));
   if (view === "settings") {
-    document.querySelectorAll(".subtab").forEach(b => b.classList.toggle("active", b.dataset.subtab === state.subtab));
     renderSettings();
   }
 }
@@ -42,7 +44,7 @@ const traffic = [];
 function paintStatus() {
   const on = state.status?.daemon_running;
   const pill = $("daemon-pill");
-  pill.textContent = on == null ? "—" : t(on ? "online" : "offline");
+  pill.textContent = on == null ? state.loading?"…":fa("وضعیت نامشخص","Unavailable") : t(on ? "online" : "offline");
   pill.className = on == null ? "pill" : pillClass(on ? "up" : "off");
   $("role-pill").textContent = (state.status?.role || "NODE").toUpperCase();
 }
@@ -63,7 +65,7 @@ async function loadAll() {
   state.tunnels = state.ready ? tn.tunnels : [];
   paintStatus();
   if (state.view === "dashboard") renderDashboard(true);
-  if (state.view === "tunnels") renderTunnels();
+  if (state.view === "tunnels"&&!$("app-shell").inert) renderTunnels();
 }
 
 async function securityPanel(box,auth) {
@@ -92,9 +94,7 @@ function showLogin() {
   state.tunnels = [];
   traffic.length = 0;
   closeModal();
-  stopCoordPoll();
-  state.sse?.close();
-  state.sse = state.coordSnap = null;
+  stopTest();
   state.view = "dashboard";
   resetPermissions();
   $("app-shell").classList.add("hidden");
@@ -103,13 +103,27 @@ function showLogin() {
 }
 
 function bindEvents() {
+  $("login-lang").onclick=()=>{
+    localStorage.setItem("rd_lang",fa("en","fa"));
+    location.reload();
+  };
+  document.addEventListener("keydown",e=>{
+    if(!$("app-shell").inert)return;
+    if(e.key==="Escape")closeModal();
+    if(e.key!=="Tab")return;
+    const els=[...$("modal-backdrop").querySelectorAll("button,input,textarea,select,a[href]")].filter(n=>!n.disabled&&n.getClientRects().length);
+    const end=els.at(-1);
+    if(document.activeElement===(e.shiftKey?els[0]:end)){
+      e.preventDefault();
+      (e.shiftKey?end:els[0]).focus();
+    }
+  });
   document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
     btn.addEventListener("click", () => { switchView(btn.getAttribute("data-view")); });
   });
   document.querySelectorAll(".subtab").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.subtab = btn.getAttribute("data-subtab");
-      document.querySelectorAll(".subtab").forEach((b) => { b.classList.toggle("active", b === btn); });
       renderSettings();
     });
   });
@@ -120,6 +134,7 @@ function bindEvents() {
     if (state.view === "dashboard") renderDashboard();
     if (state.view === "tunnels") renderTunnels();
     if (state.view === "settings") renderSettings();
+    if(state.view==="test")showTest();
     if (state.view === "monitor") monitor($("monitor").querySelector("select")?.selectedIndex===1);
   });
   $("logout-btn").addEventListener("click", async () => {
@@ -156,30 +171,7 @@ function bindEvents() {
   $("btn-new-tunnel").addEventListener("click", () => { openNewTunnelModal(); });
   $("btn-import-link").addEventListener("click", openImportModal);
   $("btn-refresh-tunnels").addEventListener("click", loadAll);
-  $("btn-coord-start").addEventListener("click", async () => {
-    try {
-      const snap = await api("/api/v1/test/start", {
-        method: "POST",
-        body: {
-          host: $("coord-host-ip").value.trim(),
-          depth: $("coord-depth").value,
-          direction_scope: $("coord-scope").value
-        }
-      });
-      renderCoordSnapshot(snap);
-      connectCoordSSE();
-    } catch (e) { toast(e.message, "err"); }
-  });
-  $("btn-coord-stop").addEventListener("click", async () => {
-    try { await api("/api/v1/test/stop", { method: "POST", body: {} }); toast("Stopped"); } catch (e) { toast(e.message, "err"); }
-  });
-  $("btn-coord-join").addEventListener("click", async () => {
-    try {
-      await api("/api/v1/test/join", { method: "POST", body: { code: $("coord-join-code").value.trim() } });
-      connectCoordSSE();
-      toast("Joined coordinator");
-    } catch (e) { toast(e.message, "err"); }
-  });
+
 }
 
 async function boot() {

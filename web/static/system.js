@@ -12,11 +12,12 @@ export async function system({api,apiURL,h,fa,field,pair,fmtBytes,pillClass,acti
   const stats=h("div",{class:"tc-stats"},
     stat(fa("سیستم عامل","Platform"),info.platform),stat(fa("پردازندهٔ منطقی","Logical CPUs"),info.cpus),
     stat(fa("نسخهٔ پنل","Panel version"),info.panel_version),stat(fa("نسخهٔ دیمون","Daemon version"),status?.version));
+  const states={active:"فعال",inactive:"غیرفعال",activating:"در حال شروع",deactivating:"در حال توقف",failed:"خطا",unknown:"نامشخص"};
   const serviceRows=Object.entries(info.services).map(([unit,state])=>
     h("div",{class:"tc-head"},h("code",{dir:"ltr",text:unit}),
-      badge(state==="unknown"?fa("نامشخص","Unknown"):state,state==="active"?"ok":state==="failed"?"fail":"warn")));
+      badge(fa(states[state]||state,state==="unknown"?"Unknown":state),state==="active"?"ok":state==="failed"?"fail":"warn")));
   const overview=pair(card(row(title(fa("مشخصات گره","Node")),
-    badge(status?.daemon_running?fa("دیمون فعال","Daemon running"):fa("وضعیت نامشخص","Status unknown"),status?.daemon_running?"ok":"warn")),stats),
+    badge(status?.daemon_running?fa("دیمون فعال","Daemon running"):status?.daemon_running===false?fa("دیمون متوقف","Daemon stopped"):fa("وضعیت نامشخص","Status unknown"),status?.daemon_running?"ok":"warn")),stats),
     card(row(title(fa("سرویس‌ها","Services")),action(fa("تازه‌سازی","Refresh"),renderSettings,"ghost",false)),serviceRows));
   const result=h("div",{class:"form-stack",role:"status"});
   let busy=false;
@@ -28,6 +29,7 @@ export async function system({api,apiURL,h,fa,field,pair,fmtBytes,pillClass,acti
   const choose=action(fa("انتخاب فایل بکاپ","Select backup"),()=>file.click(),"ghost");
   const selected=note(fa("فایلی انتخاب نشده","No file selected"));
   selected.dir="auto";
+  selected.setAttribute("role","status");
   file.addEventListener("change",()=>{
     selected.textContent=file.files[0]?.name||fa("فایلی انتخاب نشده","No file selected");
     result.replaceChildren();
@@ -100,15 +102,16 @@ export async function system({api,apiURL,h,fa,field,pair,fmtBytes,pillClass,acti
     !window.isSecureContext?fa("برای بکاپ از HTTPS یا localhost استفاده کنید.","Open via HTTPS or localhost for backups."):"";
   const advanced=h("details",{},h("summary",{text:fa("ابزارهای سیستم","System tools")}));
   box.replaceChildren(stack(overview,reason?note(reason):panels,result,advanced));
-  let capRow = h("div", { class: "muted", text: "Checking CAP_NET_RAW…" });
+  let capRow = note(fa("وضعیت CAP_NET_RAW در دسترس نیست.","CAP_NET_RAW status unavailable."));
   try {
     const cap = await api("/api/v1/system/capabilities");
     capRow = h("div", { class: "btn-row" },
-      h("span", { class: pillClass(cap.enabled ? "ok" : "warn"), text: "CAP_NET_RAW: " + (cap.status || (cap.enabled ? "ENABLED" : "MISSING")) }),
-      action("Enable CAP_NET_RAW (1-Click)", async () => {
+      h("span", { class: pillClass(cap.enabled ? "ok" : "warn"), text: "CAP_NET_RAW · " + (cap.enabled ? fa("فعال","Enabled") : fa("در دسترس نیست","Missing")) }),
+      action(fa("فعال‌سازی CAP_NET_RAW","Enable CAP_NET_RAW"), async () => {
         try {
-          await api("/api/v1/system/capabilities", { method: "POST", body: {} });
-          toast("CAP_NET_RAW enabled");
+          const result=await api("/api/v1/system/capabilities", { method: "POST", body: {} });
+          if(result.enabled) toast(fa("CAP_NET_RAW فعال شد.","CAP_NET_RAW enabled"));
+          else toast(fa("فعال‌سازی CAP_NET_RAW تأیید نشد.","CAP_NET_RAW activation unconfirmed."),"err");
           renderSettings();
         } catch (e) { toast(e.message, "err"); }
       }, "amber btn-sm")

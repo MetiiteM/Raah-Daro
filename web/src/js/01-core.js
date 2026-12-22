@@ -20,7 +20,7 @@ const I18N = {
     online: "آنلاین",
     quick_actions: "دسترسی سریع",
     new_tunnel: "+ تونل جدید",
-    import_rd: "ایمپورت rd://",
+    import_rd: "ورود با لینک",
     refresh: "به‌روزرسانی",
     run_conn_test: "اجرای تست اتصال",
     run_doctor: "اجرای عیب‌یابی",
@@ -29,12 +29,13 @@ const I18N = {
     live_throughput: "ترافیک لحظه‌ای",
     avg_rtt: "میانگین پینگ",
     daemon_status: "وضعیت سرویس",
-    host_iran: "میزبانی روی ایران (Coordinator)",
+    depth:"مدت تست",scope:"جهت",rev:"معکوس · خارج به ایران",dir:"مستقیم · ایران به خارج",
+    host_iran: "میزبانی روی ایران",
     iran_pub_ip: "آی‌پی عمومی ایران (اختیاری)",
     start_test: "شروع تست",
     stop_test: "توقف",
     join_kharej: "اتصال از سرور خارج",
-    join_code_label: "کد تست (RD-TEST1|...)",
+    join_code_label: "کد پیوستن به تست",
     join_test: "اتصال و همگام‌سازی",
     tab_doctor: "عیب‌یابی (Doctor)",
     tab_proxy: "پروکسی محلی",
@@ -42,7 +43,7 @@ const I18N = {
     tab_alerts: "اعلان‌ها",
     tab_system: "بکاپ و سیستم",
     no_tunnels: "هیچ تونلی ثبت نشده است.",
-    share_qr: "اشتراک rd://",
+    share_qr: "اشتراک",
     edit: "ویرایش",
     enable: "فعال",
     disable: "توقف",
@@ -86,6 +87,7 @@ const I18N = {
     live_throughput: "Live Throughput",
     avg_rtt: "Avg RTT",
     daemon_status: "Daemon Status",
+    depth:"Depth",scope:"Direction",rev:"Reverse · Kharej to Iran",dir:"Direct · Iran to Kharej",
     host_iran: "Host on Iran (Coordinator)",
     iran_pub_ip: "Iran Public IP (optional)",
     start_test: "Start Test",
@@ -235,7 +237,7 @@ async function api(path, opts) {
   let data = null;
   try { data = await res.json(); } catch (_) { data = null; }
   if (!res.ok) {
-    if (res.status===401 && ["/api/v1/status","/api/v1/panel/settings","/api/v1/auth/sessions"].includes(path)) location.reload();
+    if (res.status===401 && (!o.method||o.method==="GET") && !path.endsWith("/auth/status")) location.reload();
     if (mutation && res.status === 405) refreshPermissions();
     throw new Error((data && data.error) || ("HTTP " + res.status));
   }
@@ -261,23 +263,28 @@ function fmtUptime(sec) {
   return m + "m";
 }
 
-function copyText(str) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(str).then(() => { toast(t("copied")); }).catch(() => { toast(str); });
-  } else {
-    toast(t("copied"));
-  }
+async function copyText(str){
+  try{await navigator.clipboard.writeText(str);toast(t("copied"));}
+  catch{toast(fa("کپی نشد. متن را دستی کپی کنید.","Copy failed. Select the text manually."),"err");}
 }
 
+let opener;
 function openModal(title, bodyNodes, footNodes) {
-  $("modal-title").textContent = title;
+  const modal=$("modal-backdrop");
+  if(modal.classList.contains("hidden"))opener=document.activeElement;
+  $("modal-title").textContent=title;
   $("modal-body").replaceChildren(...bodyNodes.filter(Boolean));
   $("modal-foot").replaceChildren(...footNodes.filter(Boolean));
-  $("modal-backdrop").classList.remove("hidden");
+  $("app-shell").inert=true;
+  modal.classList.remove("hidden");
+  (modal.querySelector("#modal-body :is(input,textarea,select):enabled")||$("modal-close")).focus();
 }
 
-function closeModal() {
+function closeModal(){
   $("modal-backdrop").classList.add("hidden");
+  $("app-shell").inert=false;
+  clear($("modal-body"));clear($("modal-foot"));
+  opener?.focus();opener=null;
 }
 
 function pillClass(st) {

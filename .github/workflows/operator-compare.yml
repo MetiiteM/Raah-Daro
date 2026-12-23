@@ -20,6 +20,7 @@ jobs:
           tar -tzf release.tgz | head -10
           tar -xOzf release.tgz "$(tar -tzf release.tgz | grep -E '(^|/)backpack(_linux_amd64)?$' | head -1)" > backpack
           chmod +x backpack
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --mount type=bind,src="$PWD/backpack",dst=/bin/backpack,readonly ubuntu:24.04 bash -c 'printf "\n\n10\n10\n" | timeout 6 /bin/backpack | head -c 16000' > terminal.txt
           python3 -m venv env
           env/bin/pip -q install playwright
           cat > check.py <<'PY'
@@ -29,7 +30,8 @@ jobs:
           assert list(os.listdir('/sys/class/net'))==['lo'] or len(open('/proc/net/route').readlines())==1
           notice(subprocess.check_output(['./backpack','-v'],text=True).strip()[:90])
           try:
-              s=subprocess.run(['./backpack'],input='10\n',capture_output=True,text=True,timeout=6).stdout
+              s=pathlib.Path("terminal.txt").read_text()
+              notice("Terminal entries "+str([v for v in ["Connection Test","Setup Iran","Setup Kharej","Manage","Backup & Restore","Web Panel","Optimize","Telegram Bot","Update","Uninstall","Exit"] if v in s]))
               notice('Menu options '+', '.join(re.findall(r'\d+\) +([A-Za-z &]+)',re.sub(r'\x1b\[[0-9;]*m','',s))[:11]))
           except subprocess.TimeoutExpired: notice('Menu waiting for terminal')
           with open('service.log','w') as log:
@@ -56,6 +58,12 @@ jobs:
                           text=p.locator('#view').inner_text()
                           metrics=p.evaluate("() => [document.body.scrollWidth,document.body.scrollHeight,document.querySelectorAll('#view button:not([hidden])').length]")
                           notice(f'{w} {v or "overview"} dimensions/buttons {metrics} text length {len(text)}')
+                  p.set_viewport_size(dict(width=1440,height=900))
+                  p.goto(url+'#/tunnels')
+                  p.locator('[data-act=add]').first.click()
+                  p.wait_for_timeout(700)
+                  notice("New tunnel fields "+str(p.locator("input:visible,select:visible,textarea:visible").count()))
+                  notice("Setup choices "+str([v for v in ['Iran','Kharej','Reverse','Direct','Setup link','Token','Advanced','Forwarded ports','Next'] if v.lower() in p.locator('body').inner_text().lower()]))
                   b.close()
           finally:
               proc.terminate()

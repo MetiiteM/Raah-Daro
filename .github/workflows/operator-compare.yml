@@ -1,0 +1,68 @@
+name: Isolated operator walkthrough
+on:
+  push:
+    branches: [qa/operator-compare-203]
+permissions: {}
+jobs:
+  walkthrough:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Run the pinned release inside a disposable network namespace
+        env:
+          LAB: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$LAB" = github-hosted
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/backpack_linux_amd64.tar.gz -o release.tgz
+          echo '40085b14211e496b8f54888d17414544af3ee45e5bf95bef5dcbb858af7c7a38  release.tgz' | sha256sum -c -
+          tar -tzf release.tgz | head -10
+          tar -xOzf release.tgz "$(tar -tzf release.tgz | grep -E '(^|/)backpack(_linux_amd64)?$' | head -1)" > backpack
+          chmod +x backpack
+          python3 -m venv env
+          env/bin/pip -q install playwright
+          cat > check.py <<'PY'
+          import json, time, os, pathlib, subprocess, re
+          from playwright.sync_api import sync_playwright
+          def notice(s): print('::notice::'+s,flush=True)
+          assert list(os.listdir('/sys/class/net'))==['lo'] or len(open('/proc/net/route').readlines())==1
+          notice(subprocess.check_output(['./backpack','-v'],text=True).strip()[:90])
+          try:
+              s=subprocess.run(['./backpack'],input='10\n',capture_output=True,text=True,timeout=6).stdout
+              notice('Menu options '+', '.join(re.findall(r'\d+\) +([A-Za-z &]+)',re.sub(r'\x1b\[[0-9;]*m','',s))[:11]))
+          except subprocess.TimeoutExpired: notice('Menu waiting for terminal')
+          with open('service.log','w') as log:
+              proc=subprocess.Popen(['./backpack','-webui'],stdout=log,stderr=log)
+          try:
+              time.sleep(2)
+              assert proc.poll() is None, 'panel process stopped'
+              cfg=json.loads(pathlib.Path('/etc/backpack/webui.json').read_text())
+              url='http://127.0.0.1:'+str(cfg['port'])+'/'+cfg['base_path'].strip('/')+'/'
+              with sync_playwright() as pw:
+                  b=pw.chromium.launch(channel='chrome',args=['--disable-background-networking'])
+                  p=b.new_page(service_workers='block')
+                  p.set_default_timeout(5000)
+                  p.goto(url)
+                  notice('login inputs '+str(p.locator('input').count()))
+                  p.locator('input[name=password]').fill(cfg['password'])
+                  p.locator('input[name=password]').press('Enter')
+                  p.wait_for_selector('#view')
+                  for w,h in [(1440,900),(768,1024),(390,844)]:
+                      p.set_viewport_size(dict(width=w,height=h))
+                      for v in ['','tunnels','conntest','manage','terminal','analysis','assistant','servers']:
+                          p.goto(url+'#/'+v)
+                          p.wait_for_timeout(650)
+                          text=p.locator('#view').inner_text()
+                          metrics=p.evaluate("() => [document.body.scrollWidth,document.body.scrollHeight,document.querySelectorAll('#view button:not([hidden])').length]")
+                          notice(f'{w} {v or "overview"} dimensions/buttons {metrics} text length {len(text)}')
+                  b.close()
+          finally:
+              proc.terminate()
+          PY
+          sudo install -d -m 700 -o runner /etc/backpack
+          sudo unshare -n bash -c 'ip link set lo up; exec runuser -u runner -- env/bin/python check.py' 2>&1 | tee check.log || {
+            grep -E 'Error:|Exception:|^  File ".*check.py"' check.log | tail -4 | cut -c1-120 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+

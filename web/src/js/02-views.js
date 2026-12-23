@@ -9,10 +9,27 @@ function placeholder(el) {
   return true;
 }
 
+function refreshPulse(){
+const list=state.tunnels,active=list.filter(x=>/^(up|connected)$/i.test(x.state));
+const pulse=$("node-pulse");
+const live=!!state.status?.daemon_running && state.ready;
+pulse.hidden=!live;
+if(live) pulse.replaceChildren(
+h("span",{text:t("active_tunnels")}),h("strong",{class:"ltr-val",text:active.length+" / "+list.length}),
+...["down","up"].map((key,i)=>h("div",{class:"ltr-val",text:(i?"↑ ":"↓ ")+list.reduce((v,x)=>v+(Number(x[key])||0),0).toFixed(1)+" Mbps"})));
+}
 function drawRoute(list,active) {
   const box = $("route");
   const current = list.find(x => x.name === state.focus) || active[0] || list[0];
-  if (!current || !state.status?.daemon_running) return clear(box);
+const live=!!state.status?.daemon_running && state.ready;
+if (!current || !live) {
+const heading=!state.ready ? (state.loading?"…":fa("وضعیت نامشخص","Status unavailable")) :
+!live ? fa("سرویس در دسترس نیست","Daemon unavailable") : fa("اولین مسیر را بسازید","Set up your first route");
+const hint=!state.ready ? "" : !live ? fa("برای بررسی سرویس، عیب‌یابی را اجرا کنید.","Run diagnostics to check the service.") :
+fa("در ایران تونل جدید بسازید. اگر از قبل لینک دارید، آن را در سرور خارج وارد کنید.","Create a tunnel on the Iran server or import its setup link on the other server.");
+box.replaceChildren(h("div",{class:"intro"},h("h3",{text:heading}),h("p",{text:hint})));
+return;
+}
   const old = box.firstChild;
   const picker = old && old.matches(":focus") ? old : select(list.map(x=>x.name),current.name);
   picker.setAttribute("aria-label",t("nav_tunnels"));
@@ -72,7 +89,10 @@ function renderDashboard(sample) {
       ctx.stroke();
     });
   }
-  if (placeholder(wrap)) return;
+if (placeholder(wrap)) {
+if(state.ready && valid) wrap.append(action(fa("راهنمای شروع","Setup guide"),startSetup,"ghost"));
+return;
+}
   const rows = state.tunnels.map((tn) => {
     return h("tr", null,
       h("td", { class: "ltr-val", text: tn.name }),
@@ -147,83 +167,18 @@ function action(text,onClick,color="amber",control=true) {
 }
 const cancel = () => action(t("cancel"),closeModal,"ghost",false);
 
-function openNewTunnelModal(pf={}) {
-  const name = input(pf.name || (state.tunnels.length ? "" : "iran-main"));
-  const dir = select(["reverse","direct"],pf.direction);
-  const proto = select(TRANSPORTS,pf.protocol);
-  const wire = select(["fake-tcp","udp"]);
-  const wp = field(fa("پروفایل انتقال","Wire profile"),wire);
-  const host = input("0.0.0.0");
-  const port = input(0,"number",{min:1,max:65535});
-  proto.onchange = () => {
-    port.value=defaultPort(proto.value);
-    wp.hidden=proto.value!=="asymmetric-quic";
-  };
-  proto.onchange();
-  const preset = select(["balance","turbo","aggressive","throughput"],pf.preset);
-  editor(null,pf,preset,[
-    pair(field(fa("نام تونل","Name"),name),field(fa("جهت","Direction"),dir)),
-    field(fa("پروتکل","Transport"),proto),wp,
-    pair(field(fa("میزبان","Host"),host),field(fa("پورت","Port"),port))
-  ], () => {
-    const data = {name:name.value.trim(),direction:dir.value,
-      endpoint:buildEndpoint(proto.value,host.value.trim(),+port.value),carry_udp:true,enabled:true};
-    if (!wp.hidden) data.wire_profile=wire.value;
-    if (proto.value==="l3") Object.assign(data,{carry_udp:false,mode:"l3",tun_name:"rdtun0",tun_cidr:"10.200.0.1/30",peer_cidr:"10.200.0.2/30",mtu:1380});
-    return data;
-  });
+async function launchEditor(which,args) {
+  const view=state.view;
+  try {
+    const {editorTools}=await import("./tunnel-editor.js");
+    if(view===state.view && $("modal-backdrop").classList.contains("hidden"))
+      editorTools({$,h,state,t,fa,field,pair,input,select,action,cancel,openModal,closeModal,openImportModal,defaultPort,buildEndpoint,TRANSPORTS,toast,api,tunnelsURL,pathFor,applyControlPermission,loadAll,openShareModal})[which](...args);
+  } catch(e) { toast(e.message,"err"); }
 }
 
-function openEditModal(tn) {
-  const endpoint = input(tn.endpoint);
-  editor(tn,tn,input(tn.preset || "balance"),[field(fa("نشانی","Endpoint"),endpoint)],()=>({endpoint:endpoint.value.trim()}));
-}
-
-function editor(tn,initial,preset,fields,read) {
-  const revision = state.revision;
-  const quota = input(initial.quota_gb || 0,"number",{min:0,step:"any"});
-  const mss = input(initial.tcp_mss_clamp || 0,"number",{min:0});
-  const title = tn ? t("edit")+" · "+tn.name : t("new_tunnel");
-  const body = [...fields,field(fa("پیش‌تنظیم","Preset"),preset),
-    pair(field(fa("سهمیه (GB) · صفر یعنی نامحدود","Quota (GB) · 0 for unlimited"),quota),field(fa("TCP MSS · صفر یعنی خودکار","TCP MSS · 0 for auto"),mss))];
-  const form = () => openModal(title+" · 1/2",body,[cancel(),review]);
-  const review = action(t("review_changes"),async () => {
-    for (const el of $("modal-body").querySelectorAll("input")) if (!el.reportValidity()) return;
-    const data = {...read(),preset:preset.value.trim(),quota_gb:+quota.value,tcp_mss_clamp:+mss.value};
-    if((tn||data).mode==="l3"&&(data.tcp_mss_clamp||data.preset!=="balance"))return toast(fa("برای L3 حالت balance و MSS صفر را انتخاب کنید.","L3 requires balance and zero MSS."),"err");
-    if (tn) {
-      for (const k in data) if (data[k]===tn[k] || (k==="preset" && !tn.preset && data[k]==="balance") ||
-        (k==="tcp_mss_clamp" && !tn[k] && !data[k])) delete data[k];
-      if (!Object.keys(data).length) return toast(fa("تغییری ثبت نشده","No changes"));
-      data.revision=revision;
-    }
-    const url = tn ? pathFor(tn.name) : tunnelsURL;
-    const opts = {method:tn?"PATCH":"POST",body:data};
-    review.disabled=true;
-    try {
-      const dry = await api(url+"?dry_run=true",opts);
-      if (!review.isConnected || $("modal-backdrop").classList.contains("hidden") || !dry?.dry_run) return;
-      const labels = {name:"نام",direction:"جهت",endpoint:"نشانی",carry_udp:"انتقال UDP",enabled:"فعال",preset:"پیش‌تنظیم",quota_gb:"سهمیه (GB)",tcp_mss_clamp:"TCP MSS"};
-      Object.assign(labels,{wire_profile:"پروفایل انتقال",mode:"حالت",tun_name:"نام رابط",tun_cidr:"شبکهٔ رابط",peer_cidr:"شبکهٔ همتا"});
-      const changes = Object.entries(data).filter(([k])=>k!=="revision").map(([k,v]) =>
-        h("div",{class:"diff-row"},h("strong",{text:fa(labels[k]||k,k.replaceAll("_"," "))}),
-          tn && h("bdi",{class:"muted",text:String(tn[k]??"—")+" →"}),
-          h("bdi",{text:typeof v==="boolean"?v?fa("بله","Yes"):fa("خیر","No"):String(v)})));
-      const save = action(t("apply"),async () => {
-        save.disabled=true;
-        try {
-          await api(url,opts);
-          if (save.isConnected) closeModal();
-          await loadAll();
-        } catch(e) { toast(e.message,"err"); applyControlPermission(save); }
-      });
-      openModal(t("review_changes")+" · 2/2",changes,[action(fa("بازگشت","Back"),form,"ghost",false),save]);
-    } catch(e) { toast(e.message,"err"); }
-    finally { applyControlPermission(review); }
-  });
-  form();
-}
-
+const startSetup=()=>launchEditor("startSetup",[]);
+const openNewTunnelModal=pf=>launchEditor("openNewTunnelModal",[pf]);
+const openEditModal=tn=>launchEditor("openEditModal",[tn]);
 async function toggleTunnel(tn) {
   try {
     await api(pathFor(tn.name),{method:"PATCH",body:{revision:state.revision,enabled:!tn.enabled}});
@@ -284,9 +239,27 @@ function confirmDelete(name) {
   ]);
 }
 
+let testSide="";
+function testOptions(side){
+testSide=side||testSide||(/kharej|foreign|remote/i.test(state.status?.role)?"join":"host");
+const tabs=$("test-options");
+const stop=$("btn-coord-stop");
+if(testSide==="join") $("btn-coord-join").after(stop);
+else $("btn-coord-start").after(stop);
+tabs.replaceChildren(...["host","join"].map((k,i)=>{
+const button=action(t(i?"join_kharej":"host_iran"),()=>{testOptions(k);tabs.children[i].focus();},"ghost",false);
+button.setAttribute("aria-pressed",String(k===testSide));
+$("test-panels").children[i].hidden=k!==testSide;
+return button;
+}));
+$("test-instruction").textContent=testSide==="host"?
+fa("۱. تست را شروع کنید. ۲. کد را روی سرور خارج وارد کنید. ۳. نتیجهٔ هر مسیر را اینجا ببینید.","Start the test, enter the code on the remote server, then compare routes here."):
+fa("کد تست سرور ایران را اینجا وارد کنید و منتظر نتیجه بمانید.","Enter the test code from the Iran server to join the measurement.");
+}
 let stopTest=()=>{};
 let testID=0;
 async function showTest(){
+testOptions();
   const id=++testID;
   stopTest();
   try{

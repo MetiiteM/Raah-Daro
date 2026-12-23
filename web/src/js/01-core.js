@@ -295,7 +295,7 @@ function closeModal(){
 function pillClass(st) {
   const s = String(st || "").toLowerCase();
   if (/^(up|ok|pass|connected|active)$/.test(s)) return "pill pill-emerald";
-  if (/^(connecting|unstable|warn|warning)$/.test(s)) return "pill pill-amber";
+  if (/^(connecting|waiting|queued|pending|unstable|warn|warning)$/.test(s)) return "pill pill-amber";
   if (/^(testing|info|debug|skipped)$/.test(s)) return "pill pill-cyan";
   return "pill pill-off";
 }

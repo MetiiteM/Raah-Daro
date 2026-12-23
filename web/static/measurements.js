@@ -1,3 +1,18 @@
+// Compare within one dial direction. Never treat absent speeds as measurements.
+export function highlights(rows) {
+  const ok = rows.filter(r => r.status==="OK" && r.protocol);
+  const positive = x => Number.isFinite(x) && x>0;
+  const nonnegative = x => Number.isFinite(x) && x>=0;
+  const speeds = key => ok.filter(r=>positive(r[key])).sort((a,b)=>b[key]-a[key])[0];
+  const timing = ok.filter(r=>positive(r.rtt_ms) && nonnegative(r.jitter_ms) && nonnegative(r.loss_pct));
+  return {
+    down:speeds("down_mbps"),
+    up:speeds("up_mbps"),
+    interactive:timing.filter(r=>r.loss_pct===0).sort((a,b)=>a.rtt_ms+a.jitter_ms-b.rtt_ms-b.jitter_ms)[0],
+    steady:timing.sort((a,b)=>a.loss_pct-b.loss_pct || a.jitter_ms-b.jitter_ms || a.rtt_ms-b.rtt_ms)[0]
+  };
+}
+
 export function connect({$,h,state,t,fa,api,apiURL,action,badge,clear,muted,copyText,toast,switchView,openNewTunnelModal,applyControlPermission}){
 function renderCoordSnapshot(snap) {
   state.coordSnap = snap;
@@ -41,6 +56,30 @@ function renderCoordSnapshot(snap) {
     win.append(h("div", { class: "card-head" }, h("h3", { text:fa("بهترین نتایج","Best results") })));
     for(const [r,label] of [[br,fa("معکوس","Reverse")],[bd,fa("مستقیم","Direct")]]){
       if(r)win.append(h("div",{class:"btn-row"},label,h("bdi",{text:r.protocol+" · RTT "+Number(r.rtt_ms||0).toFixed(1)+" ms"}),fa("امتیاز ","Score ")+r.score));
+    }
+    if(snap.phase==="done" && !snap.error){
+      for(const [dir,rows] of [["reverse",snap.reverse_rows],["direct",snap.direct_rows]]){
+        if(!rows?.length) continue;
+        const best=highlights(rows);
+        const group=h("div",{class:"picks"});
+        for(const [key,title] of [["down",fa("دریافت","Download")],["up",fa("ارسال","Upload")],
+          ["interactive",fa("بازی","Gaming")],["steady",fa("پایداری","Stability")]]){
+          const r=best[key];
+          if(!r) continue;
+          const value=key==="steady"?r.loss_pct.toFixed(1)+"% · "+r.jitter_ms.toFixed(1)+" ms":
+            key==="interactive"?r.rtt_ms.toFixed(1)+" + "+r.jitter_ms.toFixed(1)+" ms":
+            r[key+"_mbps"].toFixed(1)+" Mbps";
+          const btn=action("",()=>{
+            switchView("tunnels");
+            openNewTunnelModal({protocol:r.protocol,direction:dir});
+          },"ghost");
+          btn.append(h("span",{text:title}),h("bdi",{text:r.protocol}),h("small",{class:"ltr-val",text:value}));
+          group.append(btn);
+        }
+        if(group.childElementCount)win.append(
+          h("h4",{text:dir==="direct"?fa("مستقیم · از دید ایران","Direct · Iran perspective"):fa("معکوس · از دید خارج","Reverse · Remote perspective")}),
+          group,h("p",{class:"muted",text:fa("بازی بر اساس تأخیر + نوسان با افت صفر است. پایداری با افت، سپس نوسان سنجیده می‌شود. با انتخاب هر مورد فرم ساخت باز می‌شود.","Gaming uses RTT + jitter with zero loss. Stability favors low loss, then low jitter. Select a result to configure a tunnel.")}));
+      }
     }
     const pick = snap.best.recommended_direction === "direct" && bd ? bd : br || bd;
     const pickDir = pick === bd ? "direct" : "reverse";

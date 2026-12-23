@@ -107,6 +107,7 @@ func (m *Menu) Run(ctx context.Context) error {
 		m.renderItem("3", "Manage", "Tunnels, tests, panel, diagnostics and system")
 		m.renderItem("0", "Exit", "")
 		m.println()
+		m.println(m.p().muted("  T Connection test   W Web panel   B Backup"))
 		m.println(m.p().muted("  D Dashboard   H Health"))
 		m.println(m.p().muted("  G Graceful setup   U Updates"))
 		m.println(m.p().muted("  ? Help        q Quit"))
@@ -136,6 +137,12 @@ func (m *Menu) Run(ctx context.Context) error {
 			exitEOF = m.runSetupKharej(ctx)
 		case "3":
 			exitEOF = m.runManage(ctx)
+		case "t":
+			exitEOF = m.manageConnectionTest(ctx)
+		case "w":
+			exitEOF = m.manageWebPanel()
+		case "b":
+			exitEOF = m.manageBackup()
 		case "d":
 			exitEOF = m.runDashboard(ctx)
 		case "g":

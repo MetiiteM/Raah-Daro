@@ -1,4 +1,5 @@
 function applyLang() {
+if(state.view==="test")testOptions();
   const isFa = state.lang === "fa";
   document.documentElement.lang = isFa ? "fa" : "en";
   document.documentElement.dir = isFa ? "rtl" : "ltr";
@@ -42,6 +43,7 @@ let refreshID = 0;
 const traffic = [];
 
 function paintStatus() {
+refreshPulse();
   const on = state.status?.daemon_running;
   const pill = $("daemon-pill");
   pill.textContent = on == null ? state.loading?"…":fa("وضعیت نامشخص","Unavailable") : t(on ? "online" : "offline");
@@ -82,11 +84,12 @@ function showApp() {
   switchView(state.view);
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(() => {
-    if (!state.loading && ["dashboard","tunnels"].includes(state.view)) loadAll();
+    if (!state.loading && (["dashboard","tunnels"].includes(state.view) || window.matchMedia("(min-width:901px)").matches && !document.hidden)) loadAll();
   }, 4000);
 }
 
 function showLogin() {
+testSide="";
   stopMonitor();
   ++refreshID;
   state.ready = state.loading = false;
@@ -165,10 +168,12 @@ function bindEvents() {
   $("modal-backdrop").addEventListener("click", (ev) => {
     if (ev.target === $("modal-backdrop")) closeModal();
   });
-  $("qa-new-tunnel").addEventListener("click", () => { switchView("tunnels"); openNewTunnelModal(); });
+$("qa-new-tunnel").addEventListener("click", () => { startSetup(); });
   $("qa-run-test").addEventListener("click", () => { switchView("test"); });
   $("qa-run-doctor").addEventListener("click", () => { state.subtab = "doctor"; switchView("settings"); });
-  $("btn-new-tunnel").addEventListener("click", () => { openNewTunnelModal(); });
+$("btn-new-tunnel").addEventListener("click", startSetup);
+$("qa-import").addEventListener("click", openImportModal);
+$("all-tunnels").addEventListener("click",()=>switchView("tunnels"));
   $("btn-import-link").addEventListener("click", openImportModal);
   $("btn-refresh-tunnels").addEventListener("click", loadAll);
 

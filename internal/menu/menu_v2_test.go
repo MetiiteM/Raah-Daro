@@ -29,7 +29,7 @@ func TestDefaultMenuRendersThreeEntryAndStatusStrip(t *testing.T) {
 		t.Fatalf("Menu.Run: %v", err)
 	}
 	got := out.String()
-	for _, want := range []string{"RAAH-DARO", "v2.0.0-alpha.2", "Daemon:", "Tunnels:", "Panel:", "[1]", "Setup Iran", "[2]", "Setup Kharej", "[3]", "Manage", "[0]", "Exit"} {
+	for _, want := range []string{"RAAH-DARO", "v2.0.0-alpha.2", "Daemon:", "Tunnels:", "Panel:", "[1]", "Setup Iran", "[2]", "Setup Kharej", "[3]", "Manage", "[0]", "Exit", "T Connection test", "W Web panel", "B Backup"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("main menu missing %q:\n%s", want, got)
 		}

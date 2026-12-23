@@ -60,3 +60,14 @@ test("active proxy status supports daemon and legacy field casing",async()=>{
     assert.match(page,/disable/);
   }
 });
+
+test("per-direction highlights skip failed probes and distinguish timing from throughput",async()=>{
+  const {highlights}=await load("measurements");
+  const a={protocol:"tcp-tls",status:"OK",up_mbps:34,down_mbps:56,rtt_ms:34,jitter_ms:2,loss_pct:0};
+  const b={...a,protocol:"quic",down_mbps:95,up_mbps:22,rtt_ms:20,jitter_ms:4};
+  const rows=[a,b,{...b,status:"DOWN",up_mbps:999,rtt_ms:1},{...b,status:"UNSTABLE",down_mbps:666}];
+  assert.deepEqual(highlights(rows),{up:a,down:b,interactive:b,steady:a});
+  assert.equal(highlights([{...a,loss_pct:0.5}]).interactive,undefined);
+  assert.equal(highlights([{...a,down_mbps:0}]).down,undefined);
+  assert.equal(highlights([]).steady,undefined);
+});

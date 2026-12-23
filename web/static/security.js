@@ -194,7 +194,7 @@ export function security({api, fa, h, t, field, action, showApp}, box, auth) {
     const ready=s.has_password||s.has_token;
     const identity=section(fa("حساب مدیر","Administrator"),
       h("bdi",{text:s.username||"—"}),
-      note([s.domain||s.effective_addr||s.listen_addr,"TLS "+s.tls_mode,s.base_path].filter(Boolean).join(" · ")),
+      note([s.domain||s.effective_addr||s.listen_addr,s.tls_mode && "TLS "+s.tls_mode,s.base_path].filter(Boolean).join(" · ")),
       editable?button(t("password"),()=>credentials(s)):note(fa("ذخیرهٔ تنظیمات در دسترس نیست.","Settings storage is unavailable.")));
     if(ready||keys.length||s.totp_enabled) identity.append(button(title,sessions));
     const second=section(fa("ورود دومرحله‌ای","Two-factor authentication"),

@@ -9,7 +9,7 @@ password: "رمز عبور",
 totp_opt: "کد ۲FA (اختیاری)",
 sign_in: "ورود",
 logout: "خروج",
-nav_dashboard: "داشبورد",
+nav_dashboard: "داشبورد", nav_servers:"سرورها",no_match:"تونلی پیدا نشد",
 nav_tunnels: "تونل‌ها",
 nav_test: "تست اتصال",
 nav_monitor: "پایش",
@@ -61,41 +61,41 @@ copy_masked: "کپی گزارش ماسک‌شده"
 },
 en: {
 login_title: "Sign in to Raah-Daro",
-login_sub: "Secure zero-trust tunnel control",
+login_sub: "Manage tunnels and check server health.",
 username: "Username",
 password: "Password",
-totp_opt: "2FA Code (optional)",
+totp_opt: "Two-factor code (if enabled)",
 sign_in: "Sign in",
 logout: "Sign out",
-nav_dashboard: "Dashboard",
+nav_dashboard: "Dashboard", nav_servers:"Servers",no_match:"No matching tunnels",
 nav_tunnels: "Tunnels",
-nav_test: "Connection Test",
+nav_test: "Link test",
 nav_monitor: "Monitor",
 nav_settings: "Settings",
 offline: "Offline",
 access_pending: "Checking access…",
 access_unknown: "Access unknown",
 access_read: "Read-only tunnels",
-access_write: "Can edit",
+access_write: "Edit access",
 online: "Online",
 quick_actions: "Quick Actions",
 new_tunnel: "+ New Tunnel",
 import_rd: "Import rd://",
 refresh: "Refresh",
-run_conn_test: "Run Connection Test",
-run_doctor: "Run Doctor",
-tunnels_summary: "Tunnels Summary",
+run_conn_test: "Test a connection",
+run_doctor: "Run diagnostics",
+tunnels_summary: "Tunnel overview",
 active_tunnels: "Active Tunnels",
 live_throughput: "Live Throughput",
 avg_rtt: "Avg RTT",
 daemon_status: "Daemon Status",
-depth:"Depth",scope:"Direction",rev:"Reverse · Kharej to Iran",dir:"Direct · Iran to Kharej",
-host_iran: "Host on Iran (Coordinator)",
-iran_pub_ip: "Iran Public IP (optional)",
+depth:"Depth",scope:"Direction",rev:"Reverse · Remote to Iran",dir:"Direct · Iran to remote",
+host_iran: "Host in Iran",
+iran_pub_ip: "Public IP in Iran (optional)",
 start_test: "Start Test",
 stop_test: "Stop",
-join_kharej: "Join from Kharej",
-join_code_label: "Test Code (RD-TEST1|...)",
+join_kharej: "Join from abroad",
+join_code_label: "Test code",
 join_test: "Join & Sync",
 tab_doctor: "Doctor",
 tab_proxy: "Local Proxy",
@@ -114,7 +114,7 @@ cancel: "Cancel",
 save: "Save",
 apply: "Apply",
 review_changes: "Review Changes",
-create_winner: "Create Tunnel with Winner",
+create_winner: "Use recommended settings",
 copy_masked: "Copy Masked Report"
 }
 };
@@ -196,6 +196,7 @@ if (request !== permissionRequest) return;
 state.access = caps && typeof caps.controls_enabled === "boolean"
 ? (caps.controls_enabled ? "access_write" : "access_read") : "access_unknown";
 applyPermissions();
+if(state.view==="servers")showServers();
 }
 function toast(msg, kind) {
 const el = $("toast");
@@ -401,45 +402,14 @@ h("thead", null, h("tr", null, (state.lang === "fa" ?
 h("tbody", null, rows)
 ));
 }
-function renderTunnels() {
-const stat=(title,text)=>h("div",{class:"tc-stat"},h("span",null,title),h("strong",{class:"ltr-val",text}));
-const grid = $("tunnels-grid");
-clear(grid);
-if (placeholder(grid)) return;
-state.tunnels.forEach((tn) => {
-const quotaPct = tn.quota_gb > 0 ? Math.min(100, (Number(tn.used_bytes || 0) / (tn.quota_gb * 1e9)) * 100) : 0;
-const fillCls = "quota-fill" + (quotaPct >= 90 ? " crit" : quotaPct >= 70 ? " warn" : "");
-const card = h("article", { class: "tunnel-card","aria-label":tn.name },
-h("div", { class: "tc-head" },
-h("div", { class: "tc-name ltr-val", text: tn.name }),
-badge(tn.state || "OFF")
-),
-h("div", { class: "tc-badges" },
-h("span", { class: "pill pill-cyan ltr-val", text: tn.direction }),
-h("span", { class: "pill pill-amber ltr-val", text: tn.protocol || "tcp-tls" }),
-tn.mode === "l3" ? h("span", { class: "pill pill-info ltr-val", text: "L3 TUN" }) : null
-),
-muted(tn.endpoint + (tn.peer_ip ? "  ⇄  " + tn.peer_ip : "")),
-h("div", { class: "tc-stats" },
-stat(fa("تأخیر / نوسان","RTT / Jitter"),(tn.rtt > 0 ? tn.rtt.toFixed(1) : "—") + " / " + (tn.jitter > 0 ? tn.jitter.toFixed(1) : "—") + " ms"),
-stat(fa("افت / ارسال مجدد","Loss / Retx"),Number(tn.loss || 0).toFixed(1) + "% / " + Number(tn.retransmit_pct || 0).toFixed(1) + "%"),
-stat(fa("سرعت ↓/↑","Speed ↓/↑"),Number(tn.down || 0).toFixed(1) + " / " + Number(tn.up || 0).toFixed(1) + " Mbps"),
-stat(fa("مدت فعالیت","Uptime"),fmtUptime(tn.uptime_sec))
-),
-tn.quota_gb > 0 ? h("div", null,
-h("div",{class:"muted"},quotaPct>=100?fa("سهمیه تمام شد","Limit reached"):fa("مصرف","Usage")," · ",
-h("bdi",{dir:"ltr",text:fmtBytes(tn.used_bytes)+" / "+tn.quota_gb+" GB ("+Math.floor(quotaPct)+"%)"})),
-h("div", { class: "quota-bar" }, h("div", { class: fillCls, style: "width:" + quotaPct.toFixed(1) + "%" }))
-) : null,
-h("div", { class: "tc-actions" },
-action(t("share_qr"),()=>openShareModal(tn.name),"amber btn-sm"),
-action(t("edit"),()=>openEditModal(tn),"ghost btn-sm"),
-action(t(tn.enabled?"disable":"enable"),()=>toggleTunnel(tn),"ghost btn-sm"),
-action(t("del"),()=>confirmDelete(tn.name),"danger btn-sm")
-)
-);
-grid.append(card);
-});
+async function renderTunnels(){
+try{
+const mod=await import("./cards.js");
+if(state.view!=="tunnels" || $("app-shell").inert)return;
+$("find-none").hidden=true;
+$("find-tunnel").oninput=e=>mod.filterCards($("tunnels-grid"),e.target.value);
+mod.cards({$,h,t,fa,state,fmtUptime,fmtBytes,muted,action,badge,clear,placeholder,openShareModal,openEditModal,toggleTunnel,confirmDelete,switchView});
+}catch(e){$("tunnels-grid").textContent=e.message;}
 }
 const tunnelsURL = "/api/v1/tunnels";
 const pathFor = name => tunnelsURL + "/" + encodeURIComponent(name);
@@ -588,27 +558,42 @@ document.querySelectorAll("[data-i18n]").forEach((node) => {
 const k = node.getAttribute("data-i18n");
 if (k) node.textContent = t(k);
 });
+$("find-tunnel").placeholder=fa("جست‌وجوی نام تونل","Search tunnels by name");
+$("find-tunnel").ariaLabel=$("find-tunnel").placeholder;
+for(const key of ["lang-toggle","login-lang"])$(key).textContent=isFa?"English":"فارسی";
 updateViewTitle();
 paintStatus();
+if(!$("app-shell").classList.contains("hidden"))sampleResources();
 applyPermissions();
 $("modal-close").ariaLabel=fa("بستن","Close");
+}
+async function showServers(){
+const root=h("div",{text:"…"});
+$("fleet").replaceChildren(root);
+try{
+const mod=await import("./operations.js");
+if(root.isConnected)await mod.fleet({api,state,h,t,fa,action,badge,openModal,closeModal,cancel,toast,applyControlPermission},root);
+}catch(e){root.textContent=e.message;}
 }
 function updateViewTitle() {
 $("view-title").textContent = t("nav_"+state.view);
 }
-function switchView(view,logs=false) {
+function switchView(view,logs=false,filter="") {
 stopMonitor();
 state.view = view;
 window.scrollTo(0,0);
-["dashboard", "tunnels", "test", "monitor", "settings"].forEach((v) => {
+["dashboard", "tunnels", "test", "servers", "monitor", "settings"].forEach((v) => {
 $("view-" + v).classList.toggle("hidden", v !== view);
 });
 document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
 btn.classList.toggle("active", btn.getAttribute("data-view") === view);
 btn.ariaCurrent=btn.classList.contains("active")?"page":null;
+if(btn.ariaCurrent==="page"&&btn.classList.contains("mnav-item"))btn.scrollIntoView({inline:"nearest",block:"nearest"});
 });
 updateViewTitle();
-if (view === "monitor") monitor(logs);
+clear($("fleet"));
+if(view==="servers")showServers();
+if (view === "monitor") monitor(logs,filter);
 if (view === "dashboard") renderDashboard();
 if (view === "tunnels") renderTunnels();
 if(view==="test")showTest();else stopTest();
@@ -627,8 +612,21 @@ pill.textContent = on == null ? state.loading?"…":fa("وضعیت نامشخص"
 pill.className = on == null ? "pill" : pillClass(on ? "up" : "off");
 $("role-pill").textContent = (state.status?.role || "NODE").toUpperCase();
 }
+let series=[],sampleID=0;
+async function sampleResources(){
+const id=++sampleID;
+const root=$("resources");
+try{
+const mod=await import("./operations.js");
+const data=await api("/api/v1/resources",{signal:AbortSignal.timeout(3600)}).catch(()=>null);
+if(id!==sampleID)return;
+series=mod.resourceSeries(series,data);
+mod.resources({h,fa,fmtBytes},root,series,data);
+}catch{if(id===sampleID)clear(root);}
+}
 async function loadAll() {
 const id = ++refreshID;
+if(!document.hidden) sampleResources();
 const abort = new AbortController();
 const timer = setTimeout(() => abort.abort(), 9000);
 const get = path => api("/api/v1/" + path, {signal: abort.signal}).catch(() => null);
@@ -669,6 +667,7 @@ state.ready = state.loading = false;
 state.status = null;
 state.tunnels = [];
 traffic.length = 0;
+++sampleID;series=[];clear($("resources"));clear($("fleet"));$("find-tunnel").value="";
 closeModal();
 stopTest();
 state.view = "dashboard";
@@ -706,6 +705,7 @@ $("lang-toggle").addEventListener("click", () => {
 state.lang = state.lang === "fa" ? "en" : "fa";
 localStorage.setItem("rd_lang", state.lang);
 applyLang();
+if (state.view === "servers") showServers();
 if (state.view === "dashboard") renderDashboard();
 if (state.view === "tunnels") renderTunnels();
 if (state.view === "settings") renderSettings();
@@ -769,7 +769,7 @@ function stopMonitor() {
 clearInterval(monitorTimer);
 clear($("monitor"));
 }
-function monitor(logs=false) {
+function monitor(logs=false,filter="") {
 stopMonitor();
 const root = $("monitor");
 const events = fa("رویدادها","Events");
@@ -777,7 +777,7 @@ const source = select([events,fa("لاگ سرویس","Service log")]);
 if(logs) source.selectedIndex=1;
 const all = fa("همه","All");
 const level = select([all,"WARN","ERROR","INFO","DEBUG"]);
-const search = input("","search",{required:false,placeholder:fa("جست‌وجو","Search")});
+const search = input(filter,"search",{required:false,placeholder:fa("جست‌وجو","Search")});
 search.className="input";
 search.setAttribute("aria-label",search.placeholder);
 const stamp = h("small",{class:"muted",role:"status"});

@@ -78,7 +78,7 @@ export async function alerts({api,fa,h,field,pair,action},box) {
     form.append(row(title(fa("ربات تلگرام","Telegram bot")),
       h("span",{class:"pill "+(s.service_status==="active"?"pill-ok":s.service_status==="failed"?"pill-fail":"pill-warn"),
         text:fa(states[s.service_status]||s.service_status,s.service_status)}),
-      note(fa("در صف","Queued")+" · "+s.queue_count),reload),
+      note(fa("در صف","Queued")+" · "+(s.queue_count??"—")),reload),
       pair(card(choice(enabled,fa("فعال‌سازی ربات","Enable bot")),
         field(fa("توکن ربات","Bot token"),token),field(fa("شناسهٔ چت‌های مجاز","Authorized chat IDs"),ids),
         note(fa("شناسه‌ها را با ویرگول جدا کنید. هر چت به فرمان‌های ربات دسترسی دارد. فقط چت‌های مورد اعتماد را اضافه کنید.","Separate IDs with commas. Only add trusted chats. Each can use bot commands."))),

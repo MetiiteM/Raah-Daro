@@ -110,45 +110,14 @@ return;
   ));
 }
 
-function renderTunnels() {
-  const stat=(title,text)=>h("div",{class:"tc-stat"},h("span",null,title),h("strong",{class:"ltr-val",text}));
-  const grid = $("tunnels-grid");
-  clear(grid);
-  if (placeholder(grid)) return;
-  state.tunnels.forEach((tn) => {
-    const quotaPct = tn.quota_gb > 0 ? Math.min(100, (Number(tn.used_bytes || 0) / (tn.quota_gb * 1e9)) * 100) : 0;
-    const fillCls = "quota-fill" + (quotaPct >= 90 ? " crit" : quotaPct >= 70 ? " warn" : "");
-    const card = h("article", { class: "tunnel-card","aria-label":tn.name },
-      h("div", { class: "tc-head" },
-        h("div", { class: "tc-name ltr-val", text: tn.name }),
-        badge(tn.state || "OFF")
-      ),
-      h("div", { class: "tc-badges" },
-        h("span", { class: "pill pill-cyan ltr-val", text: tn.direction }),
-        h("span", { class: "pill pill-amber ltr-val", text: tn.protocol || "tcp-tls" }),
-        tn.mode === "l3" ? h("span", { class: "pill pill-info ltr-val", text: "L3 TUN" }) : null
-      ),
-      muted(tn.endpoint + (tn.peer_ip ? "  ⇄  " + tn.peer_ip : "")),
-      h("div", { class: "tc-stats" },
-        stat(fa("تأخیر / نوسان","RTT / Jitter"),(tn.rtt > 0 ? tn.rtt.toFixed(1) : "—") + " / " + (tn.jitter > 0 ? tn.jitter.toFixed(1) : "—") + " ms"),
-        stat(fa("افت / ارسال مجدد","Loss / Retx"),Number(tn.loss || 0).toFixed(1) + "% / " + Number(tn.retransmit_pct || 0).toFixed(1) + "%"),
-        stat(fa("سرعت ↓/↑","Speed ↓/↑"),Number(tn.down || 0).toFixed(1) + " / " + Number(tn.up || 0).toFixed(1) + " Mbps"),
-        stat(fa("مدت فعالیت","Uptime"),fmtUptime(tn.uptime_sec))
-      ),
-      tn.quota_gb > 0 ? h("div", null,
-        h("div",{class:"muted"},quotaPct>=100?fa("سهمیه تمام شد","Limit reached"):fa("مصرف","Usage")," · ",
-          h("bdi",{dir:"ltr",text:fmtBytes(tn.used_bytes)+" / "+tn.quota_gb+" GB ("+Math.floor(quotaPct)+"%)"})),
-        h("div", { class: "quota-bar" }, h("div", { class: fillCls, style: "width:" + quotaPct.toFixed(1) + "%" }))
-      ) : null,
-      h("div", { class: "tc-actions" },
-        action(t("share_qr"),()=>openShareModal(tn.name),"amber btn-sm"),
-        action(t("edit"),()=>openEditModal(tn),"ghost btn-sm"),
-        action(t(tn.enabled?"disable":"enable"),()=>toggleTunnel(tn),"ghost btn-sm"),
-        action(t("del"),()=>confirmDelete(tn.name),"danger btn-sm")
-      )
-    );
-    grid.append(card);
-  });
+async function renderTunnels(){
+  try{
+    const mod=await import("./cards.js");
+    if(state.view!=="tunnels" || $("app-shell").inert)return;
+    $("find-none").hidden=true;
+    $("find-tunnel").oninput=e=>mod.filterCards($("tunnels-grid"),e.target.value);
+    mod.cards({$,h,t,fa,state,fmtUptime,fmtBytes,muted,action,badge,clear,placeholder,openShareModal,openEditModal,toggleTunnel,confirmDelete,switchView});
+  }catch(e){$("tunnels-grid").textContent=e.message;}
 }
 
 const tunnelsURL = "/api/v1/tunnels";

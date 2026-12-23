@@ -98,27 +98,18 @@ func (m *Menu) Run(ctx context.Context) error {
 			return nil
 		}
 		m.clearScreen()
-		m.checkTermSize()
+
 		m.renderHeader(ctx)
 
-		m.println(m.p().muted("  MAIN MENU"))
-		m.renderItem("1", "Setup Iran", "Create a tunnel and share its rd:// link or QR")
-		m.renderItem("2", "Setup Kharej", "Use an rd:// link or configure manually")
-		m.renderItem("3", "Manage", "Tunnels, tests, panel, diagnostics and system")
-		m.renderItem("0", "Exit", "")
-		m.println()
-		m.println(m.p().muted("  T Connection test   W Web panel   B Backup"))
-		m.println(m.p().muted("  D Dashboard   H Health"))
-		m.println(m.p().muted("  G Graceful setup   U Updates"))
-		m.println(m.p().muted("  ? Help        q Quit"))
+		m.homeActions(m.width())
 
 		if flash != "" {
-			m.warn(flash)
+			m.warn(strings.TrimSpace(navField(flash, m.width()-5)))
 			flash = ""
 			m.println()
 		}
 
-		choice, err := m.promptLine("Select [0-3]", "")
+		choice, err := m.promptLine("Select a key", "")
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -130,7 +121,7 @@ func (m *Menu) Run(ctx context.Context) error {
 		case "":
 			continue
 		case "?":
-			flash = "1 creates a link, 2 imports it, 3 manages this node. 0 exits."
+			flash = "1 Create   2 Join   3 Manage"
 		case "1":
 			exitEOF = m.runSetupIran(ctx, "", "", 0)
 		case "2":
@@ -157,7 +148,7 @@ func (m *Menu) Run(ctx context.Context) error {
 			m.info("Goodbye.")
 			return nil
 		default:
-			flash = fmt.Sprintf("Unknown selection %q. Enter 1, 2, 3, or 0.", choice)
+			flash = fmt.Sprintf("Unknown selection %q. Press ? for help.", choice)
 		}
 		if exitEOF {
 			return nil

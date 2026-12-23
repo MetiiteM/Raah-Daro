@@ -7,29 +7,45 @@ if(state.view==="test")testOptions();
     const k = node.getAttribute("data-i18n");
     if (k) node.textContent = t(k);
   });
+  $("find-tunnel").placeholder=fa("جست‌وجوی نام تونل","Search tunnels by name");
+  $("find-tunnel").ariaLabel=$("find-tunnel").placeholder;
+  for(const key of ["lang-toggle","login-lang"])$(key).textContent=isFa?"English":"فارسی";
   updateViewTitle();
   paintStatus();
+  if(!$("app-shell").classList.contains("hidden"))sampleResources();
   applyPermissions();
   $("modal-close").ariaLabel=fa("بستن","Close");
+}
+
+async function showServers(){
+  const root=h("div",{text:"…"});
+  $("fleet").replaceChildren(root);
+  try{
+    const mod=await import("./operations.js");
+    if(root.isConnected)await mod.fleet({api,state,h,t,fa,action,badge,openModal,closeModal,cancel,toast,applyControlPermission},root);
+  }catch(e){root.textContent=e.message;}
 }
 
 function updateViewTitle() {
   $("view-title").textContent = t("nav_"+state.view);
 }
 
-function switchView(view,logs=false) {
+function switchView(view,logs=false,filter="") {
   stopMonitor();
   state.view = view;
   window.scrollTo(0,0);
-  ["dashboard", "tunnels", "test", "monitor", "settings"].forEach((v) => {
+  ["dashboard", "tunnels", "test", "servers", "monitor", "settings"].forEach((v) => {
     $("view-" + v).classList.toggle("hidden", v !== view);
   });
   document.querySelectorAll(".nav-item, .mnav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-view") === view);
     btn.ariaCurrent=btn.classList.contains("active")?"page":null;
+    if(btn.ariaCurrent==="page"&&btn.classList.contains("mnav-item"))btn.scrollIntoView({inline:"nearest",block:"nearest"});
   });
   updateViewTitle();
-  if (view === "monitor") monitor(logs);
+  clear($("fleet"));
+  if(view==="servers")showServers();
+  if (view === "monitor") monitor(logs,filter);
   if (view === "dashboard") renderDashboard();
   if (view === "tunnels") renderTunnels();
   if(view==="test")showTest();else stopTest();
@@ -51,8 +67,22 @@ refreshPulse();
   $("role-pill").textContent = (state.status?.role || "NODE").toUpperCase();
 }
 
+let series=[],sampleID=0;
+async function sampleResources(){
+  const id=++sampleID;
+  const root=$("resources");
+  try{
+    const mod=await import("./operations.js");
+    const data=await api("/api/v1/resources",{signal:AbortSignal.timeout(3600)}).catch(()=>null);
+    if(id!==sampleID)return;
+    series=mod.resourceSeries(series,data);
+    mod.resources({h,fa,fmtBytes},root,series,data);
+  }catch{if(id===sampleID)clear(root);}
+}
+
 async function loadAll() {
   const id = ++refreshID;
+  if(!document.hidden) sampleResources();
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 9000);
   const get = path => api("/api/v1/" + path, {signal: abort.signal}).catch(() => null);
@@ -96,6 +126,7 @@ testSide="";
   state.status = null;
   state.tunnels = [];
   traffic.length = 0;
+  ++sampleID;series=[];clear($("resources"));clear($("fleet"));$("find-tunnel").value="";
   closeModal();
   stopTest();
   state.view = "dashboard";
@@ -134,6 +165,7 @@ function bindEvents() {
     state.lang = state.lang === "fa" ? "en" : "fa";
     localStorage.setItem("rd_lang", state.lang);
     applyLang();
+    if (state.view === "servers") showServers();
     if (state.view === "dashboard") renderDashboard();
     if (state.view === "tunnels") renderTunnels();
     if (state.view === "settings") renderSettings();

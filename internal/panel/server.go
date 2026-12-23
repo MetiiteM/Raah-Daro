@@ -452,6 +452,8 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/auth/passkey/login/finish", s.handlePasskeyLoginFinish)
 
 	// Read-only telemetry endpoints
+	resources := &hostSampler{dir: s.cfg.DataDir}
+	mux.HandleFunc("/api/v1/resources", s.handleReadOnlyAPI(resources.read))
 	mux.HandleFunc("/api/v1/capabilities", s.handleReadOnlyAPI(func(_ context.Context, _ *http.Request) (any, error) {
 		s.stateMu.RLock()
 		ctrlOn := s.enableControls && s.availCtl != nil

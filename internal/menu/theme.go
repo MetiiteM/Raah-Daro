@@ -73,16 +73,6 @@ func (m *Menu) info(msg string)   { m.printf("  %s %s\n", m.p().cyan("•"), msg
 func (m *Menu) warn(msg string)   { m.printf("  %s %s\n", m.p().amber("!"), msg) }
 func (m *Menu) errMsg(msg string) { m.printf("  %s %s\n", m.p().danger("✗"), msg) }
 
-func (m *Menu) checkTermSize() {
-	if !m.opts.ClearScreen {
-		return
-	}
-	cols, rows, err := fdTermSize(os.Stdout.Fd())
-	if err == nil && (cols < 80 || rows < 24) {
-		m.warn(fmt.Sprintf("Terminal %dx%d is below 80x24 — please resize for best layout.", cols, rows))
-	}
-}
-
 func (m *Menu) roleLabel() string {
 	id, err := store.LoadIdentity(m.opts.DataDir)
 	if err != nil || id == nil {
@@ -148,19 +138,23 @@ func (m *Menu) renderHeader(ctx context.Context) {
 	}
 
 	width := m.width()
-	m.printf("  %s   %s  %s\n", p.emerald("╭─────╮"), p.emerald("RAAH-DARO"), p.muted(ver))
-	m.printf("  %s   %s\n", p.emerald("│  \\  │"), p.muted("Tunnel manager"))
-	m.printf("  %s   %s\n", p.emerald("│ /   │"), p.cyan(m.roleLabel()))
+	brand := p.emerald("RD") + "  " + p.bold("RAAH-DARO")
+	m.printf("  %s   %s\n", brand, p.muted(strings.TrimSpace(navField(ver, width-20))))
+	m.println("  " + p.cyan(strings.TrimSpace(navField(m.roleLabel(), width-4))))
 	m.divider()
 	f, _, _, readErr := tunnels.ReadProfiles(filepath.Join(m.opts.DataDir, "tunnels.yaml"))
 	count := strconv.Itoa(len(f.Tunnels))
 	if readErr != nil {
 		count = "?"
 	}
-	m.printf("  Daemon: %s   Tunnels: %s\n", state, p.bold(count))
-	m.printf("  Panel: %s\n", p.muted(panelURL))
+	if width < 36 {
+		m.printf("  Daemon: %s\n  Tunnels: %s\n", state, p.bold(count))
+	} else {
+		m.printf("  Daemon: %s   Tunnels: %s\n", state, p.bold(count))
+	}
+	m.printf("  Panel: %s\n", p.muted(strings.TrimSpace(navField(panelURL, width-11))))
 	if status != nil {
-		m.printf("  Paths: %d   Streams: %d\n", status.ActivePathsCount, status.Totals.ActiveStreams)
+		m.println("  " + strings.TrimSpace(navField(fmt.Sprintf("Paths: %d   Streams: %d", status.ActivePathsCount, status.Totals.ActiveStreams), width-4)))
 	}
 	m.divider()
 	if readErr != nil {
@@ -170,7 +164,7 @@ func (m *Menu) renderHeader(ctx context.Context) {
 	}
 	if status != nil {
 		m.divider()
-		m.printf("  %s  RX %.1f MiB  TX %.1f MiB\n", p.muted("TOTAL"), float64(status.Totals.BytesReceived)/(1<<20), float64(status.Totals.BytesSent)/(1<<20))
+		m.println("  " + p.muted(strings.TrimSpace(navField(fmt.Sprintf("RX %.1f MiB  TX %.1f MiB", float64(status.Totals.BytesReceived)/(1<<20), float64(status.Totals.BytesSent)/(1<<20)), width-3))))
 	}
 	m.divider()
 }
@@ -191,10 +185,10 @@ func (m *Menu) profileSummary(width int, profiles []tunnels.Profile, status *api
 	}
 	row := func(name, proto, dir, rtt, state string) {
 		if width < 72 {
-			m.printf("  %-14s %s\n", shortHex(name, 13), state)
+			m.printf("  %s %s\n", navField(name, width-18), state)
 			return
 		}
-		m.printf("  %-*s %-16s %-10s %8s  %s\n", width-55, shortHex(name, width-56), shortHex(proto, 15), shortHex(dir, 9), rtt, state)
+		m.printf("  %s %s %s %8s  %s\n", navField(name, width-57), navField(proto, 16), navField(dir, 10), rtt, state)
 	}
 	row("PROFILE", "PROTO", "DIRECTION", "RTT", p.muted("STATE"))
 	for _, prof := range profiles[:min(len(profiles), 3)] {

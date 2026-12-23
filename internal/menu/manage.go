@@ -27,25 +27,13 @@ func (m *Menu) runManage(ctx context.Context) bool {
 			return false
 		}
 		m.clearScreen()
-		m.renderSectionTitle("3", "Manage", "Select an operation or press Enter to go back.")
-		m.println()
-		m.renderItem("1", "Tunnels", "Table · Add · Import rd:// · Edit w/ diff · Verify · Logs")
-		m.renderItem("2", "Connection Test", "Iran coordinator · Live in-place dual-sync · Winner pre-fill")
-		m.renderItem("3", "Web Panel", "Status · URL/Port/Path · Enable/Disable · Reset password")
-		m.renderItem("4", "Local Proxy", "SOCKS5 / HTTP status · Enable/Disable · Bind/Auth")
-		m.renderItem("5", "Doctor & Diagnostics", "Health checks · [m] Export IP-masked support report")
-		m.renderItem("6", "Backup & Restore", "Create or restore encrypted .rdbak archive")
-		m.renderItem("7", "System", "BBR/sysctl · Xray sync · rd migrate · Logs · Service")
-		m.renderItem("8", "Usage history", "Read-only · Traffic totals, state changes and gaps")
-		m.renderItem("9", "Telegram alerts", "Mute events · Cooldown · Pending alerts")
-		m.renderItem("0", "Back", "")
-		m.println()
+		m.manageActions(m.width())
 
 		c, err := m.promptLine("Select [0-9]", "0")
 		if err != nil {
 			return m.handleErr(err)
 		}
-		switch strings.TrimSpace(c) {
+		switch strings.ToLower(strings.TrimSpace(c)) {
 		case "0", "b", "q":
 			return false
 		case "1":
@@ -98,11 +86,11 @@ func (m *Menu) manageTunnels(ctx context.Context) bool {
 			m.errMsg("Read tunnels.yaml: " + err.Error())
 		}
 		m.println()
-		m.printf("  %s\n", m.p().muted(fmt.Sprintf("%-3s %-14s %-8s %-15s %-6s %-14s %-7s %-8s",
-			"#", "NAME", "DIR", "TRANSPORT", "STATE", "PEER", "RTT", "QUOTA")))
-		m.println(m.p().cyan("  " + strings.Repeat("─", 78)))
+		width := m.width()
+		m.tunnelRow(width, "#", "NAME", "DIR", "TRANSPORT", "CONFIG", "PEER", "QUOTA")
+		m.divider()
 		if len(f.Tunnels) == 0 {
-			m.println("  " + m.p().muted("(no tunnels configured — press [a] to add or [i] to import rd://)"))
+			m.println(m.p().muted("  No tunnels configured."))
 		}
 		for i, prof := range f.Tunnels {
 			ep, _ := transport.ParseEndpoint(prof.Endpoint)
@@ -120,11 +108,10 @@ func (m *Menu) manageTunnels(ctx context.Context) bool {
 			if prof.QuotaGB > 0 {
 				quota = fmt.Sprintf("%.1fG", prof.QuotaGB)
 			}
-			m.printf("  %-3d %-14s %-8s %-15s %-6s %-14s %-7s %-8s\n",
-				i+1, shortHex(prof.Name, 12), prof.Direction, shortHex(carrier, 14), state, shortHex(prof.Peer, 12), "—", quota)
+			m.tunnelRow(width, strconv.Itoa(i+1), prof.Name, prof.Direction, carrier, state, prof.Peer, quota)
 		}
-		m.println()
-		m.println("  " + m.p().muted("[1..N] Manage   [a] Add New   [i] Import rd://   [0] Back"))
+		m.divider()
+		m.shortcuts(width, "1..N Manage", "A Add new", "I Import rd://", "0 Back")
 		c, err := m.promptLine("Choice", "0")
 		if err != nil {
 			return m.handleErr(err)

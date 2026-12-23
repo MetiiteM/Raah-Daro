@@ -13,7 +13,79 @@ export function highlights(rows) {
   };
 }
 
+const terminal=["OK","UNSTABLE","DOWN","SKIPPED"];
+export function duration(seconds){
+  if(!Number.isFinite(seconds)||seconds<0)return "—";
+  return [Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,"0")).join(":");
+}
+
+// The wire format provides stage transitions, never a percentage per protocol.
+// Start clocks only for stages actually observed in this tab.
+export function measurementBoard(snap,seen=new Map()){
+  const elapsed=Number.isFinite(snap.elapsed_sec)&&snap.elapsed_sec>=0?snap.elapsed_sec:null;
+  const stopped=snap.done||["error","done","cancelled"].includes(snap.phase);
+  const groups=[];
+  for(const dir of ["reverse","direct"]){
+    const source=snap[dir+"_rows"];
+    if(!Array.isArray(source)||!source.length)continue;
+    const rows=source.map(r=>{
+      const key=dir+"/"+r.protocol;
+      const stage=stopped&&r.status==="TESTING"?"STOPPED":r.status||"QUEUED";
+      if(stage==="TESTING"&&elapsed!=null&&!seen.has(key))seen.set(key,{start:elapsed});
+      const record=seen.get(key);
+      if(record&&stage!=="TESTING"&&elapsed!=null)record.end??=elapsed;
+      return {protocol:r.protocol,stage,seconds:record&&elapsed!=null?Math.max(0,(record.end??elapsed)-record.start):null};
+    });
+    groups.push({dir,rows,finished:rows.filter(r=>terminal.includes(r.stage)).length});
+  }
+  const percent=Number.isFinite(snap.percent)?Math.min(100,Math.max(0,Math.round(snap.percent))):null;
+  return {groups,percent,elapsed,running:!stopped&&["direct","reverse"].includes(snap.phase)};
+}
+
 export function connect({$,h,state,t,fa,api,apiURL,action,badge,clear,muted,copyText,toast,switchView,openNewTunnelModal,applyControlPermission}){
+const seen=new Map();
+let clock,runID;
+function progress(snap,meta,phaseLabel){
+  clearInterval(clock);
+  const id=snap.started_at||snap.host;
+  if(runID!==id||["waiting_peer","idle"].includes(snap.phase))seen.clear();
+  runID=id;
+  const {groups,percent,elapsed,running}=measurementBoard(snap,seen);
+  const clocks=[];
+  const timing=(n,live)=>{
+    const el=h("bdi",{dir:"ltr",class:"mb-time",text:duration(n)});
+    if(live&&n!=null)clocks.push([el,n]);
+    return el;
+  };
+  const stages={QUEUED:["صف","Queued"],PENDING:["انتظار","Pending"],TESTING:["سنجش","Testing"],
+    OK:["موفق","Passed"],DOWN:["قطع","Down"],UNSTABLE:["ناپایدار","Unstable"],SKIPPED:["رد شده","Skipped"],STOPPED:["متوقف","Stopped"]};
+  const lanes=groups.map(({dir,rows,finished})=>{
+    const title=dir==="reverse"?fa("معکوس","Reverse"):fa("مستقیم","Direct");
+    return h("section",{class:"mb-lane"},h("div",{class:"mb-head"},h("strong",{text:title}),
+      h("span",{class:"muted"},fa("پایان‌یافته ","Finished "),h("bdi",{dir:"ltr",text:finished+" / "+rows.length}))),
+      rows.map(({protocol,stage,seconds})=>{
+        const kind=Object.hasOwn(stages,stage)?stage:"PENDING";
+        return h("div",{class:"mb-track","data-stage":kind},
+          h("bdi",{dir:"ltr",text:protocol}),h("span",{class:"mb-rail","aria-hidden":"true"}),
+          h("span",{class:"mb-state",text:fa(...stages[kind])}),timing(seconds,running&&stage==="TESTING"));
+      }));
+  });
+  const context=[snap.depth&&fa(({quick:"سریع",standard:"استاندارد",deep:"عمیق"})[snap.depth]||snap.depth,snap.depth),
+    snap.direction_scope&&fa(({both:"هر دو",direct:"مستقیم",reverse:"معکوس"})[snap.direction_scope],snap.direction_scope)].filter(Boolean).join(" · ");
+  const summary=h("div",{class:"mb-summary"},
+    h("div",{class:"mb-dial",role:"progressbar","aria-label":fa("پیشرفت کل","Overall progress"),"aria-valuenow":percent,
+      style:"--mb-value:"+(percent||0)+"%"},h("bdi",{dir:"ltr",text:percent==null?"—":percent+"%"})),
+    h("div",{class:"mb-info"},h("strong",{text:phaseLabel}),h("small",{class:"muted",text:context}),
+      h("div",{},fa("زمان سپری‌شده ","Elapsed "),timing(snap.phase==="waiting_peer"?null:elapsed,running))));
+  meta.append(h("div",{class:"mb-board"},summary,...lanes));
+  if(clocks.length){
+    const since=Date.now();
+    clock=setInterval(()=>{
+      const delta=Math.floor((Date.now()-since)/1000);
+      for(const [el,n] of clocks)el.textContent=duration(n+delta);
+    },1000);
+  }
+}
 function renderCoordSnapshot(snap) {
   state.coordSnap = snap;
   if (!snap) return;
@@ -31,16 +103,16 @@ function renderCoordSnapshot(snap) {
   const phases={idle:"آماده",waiting_peer:"منتظر همتا",direct:"مستقیم",reverse:"معکوس",cancelled:"لغو شد",done:"تمام شد",error:"خطا"};
   if(snap.host) meta.append(h("bdi",{dir:"ltr",text:snap.host+" ↔ "+(snap.peer_addr||"…")}));
   const phase=snap.phase||"idle";
-  meta.append(h("span",{class:"pill pill-info",text:fa(phases[phase]||phase,phase.replaceAll("_"," "))}));
-  if(phase!=="idle"){
-    meta.append(h("progress",{max:100,value:snap.percent||0,"aria-label":fa("پیشرفت","Progress")}),h("bdi",{text:(snap.percent||0)+"%"}));
-    if(snap.depth)meta.append(h("span",{class:"muted",text:[
-      fa(({quick:"سریع",standard:"استاندارد",deep:"عمیق"})[snap.depth],snap.depth),
-      fa(snap.direction_scope==="both"?"هر دو":phases[snap.direction_scope],snap.direction_scope)
-    ].filter(Boolean).join(" · ")}));
+  meta.classList.remove("measuring");
+  if(!snap.done && (phase==="direct"||phase==="reverse"))meta.classList.add("measuring");
+  const label=fa(phases[phase]||phase,phase.replaceAll("_"," "));
+  if(phase!=="idle")progress(snap,meta,label);
+  else{
+    seen.clear();
+    clearInterval(clock);
+    meta.append(h("span",{class:"pill pill-info",text:label}));
   }
   if(snap.error) meta.append(h("div",{role:"alert",class:"form-err",dir:"auto",text:snap.error}));
-  if (snap.elapsed_sec > 0) meta.append(h("span", { class: "pill pill-info ltr-val", text: snap.elapsed_sec + "s" }));
   if (snap.path_mtu > 0) meta.append(h("span", { class: "pill pill-emerald ltr-val", text: "MTU " + snap.path_mtu + " / MSS " + (snap.tcp_mss_clamp || 0) }));
   meta.append(h("span", { class: "muted", text: fa("↑ ارسال از آغازگر · ↓ دریافت در آغازگر","↑ From dialer · ↓ To dialer") }));
 
@@ -125,6 +197,7 @@ function renderCoordTable(el, rows) {
     revision++;
     stream?.close();stream=null;
     clearTimeout(timer);
+    clearInterval(clock);
   }
   function render(s){
     if(closed)return;
@@ -137,6 +210,7 @@ function renderCoordTable(el, rows) {
       const s=await api("/api/v1/test/status",{signal:AbortSignal.timeout(9000)});
       if(id===revision)render(s);
     }catch{
+      if(id===revision)clearInterval(clock);
       if(id===revision)$("coord-meta").textContent=fa("دریافت وضعیت ناموفق بود","Status unavailable");
     }
     if(poll&&id===revision&&!closed)timer=setTimeout(()=>read(true),2000);

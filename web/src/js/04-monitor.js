@@ -4,7 +4,7 @@ function stopMonitor() {
   clear($("monitor"));
 }
 
-function monitor(logs=false) {
+function monitor(logs=false,filter="") {
   stopMonitor();
   const root = $("monitor");
   const events = fa("رویدادها","Events");
@@ -12,7 +12,7 @@ function monitor(logs=false) {
   if(logs) source.selectedIndex=1;
   const all = fa("همه","All");
   const level = select([all,"WARN","ERROR","INFO","DEBUG"]);
-  const search = input("","search",{required:false,placeholder:fa("جست‌وجو","Search")});
+  const search = input(filter,"search",{required:false,placeholder:fa("جست‌وجو","Search")});
   search.className="input";
   search.setAttribute("aria-label",search.placeholder);
   const stamp = h("small",{class:"muted",role:"status"});

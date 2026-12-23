@@ -46,6 +46,7 @@
 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
 <span data-i18n="nav_test"></span>
 </button>
+<button class="nav-item" data-view="servers"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M6 6.5h2M6 17.5h2"/></svg><span data-i18n="nav_servers"></span></button>
 <button class="nav-item" data-view="monitor"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8M5 11h4l2-4 3 7 2-3h3"/></svg><span data-i18n="nav_monitor"></span></button>
 <button class="nav-item" data-view="settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1"/></svg><span data-i18n="nav_settings"></span></button>
 </nav>
@@ -82,6 +83,7 @@
 </div>
 </div>
 </div>
+<div id="resources" role="group"></div>
 <div class="card summary">
 <div class="card-head"><h3 data-i18n="tunnels_summary"></h3><button id="all-tunnels" class="btn btn-ghost btn-sm" data-i18n="nav_tunnels"></button></div>
 <div id="dash-tunnels-wrap" class="table-wrap"></div>
@@ -95,6 +97,7 @@
 </div>
 <button id="btn-refresh-tunnels" class="btn btn-ghost btn-sm" data-i18n="refresh"></button>
 </div>
+<input class="input" id="find-tunnel" type="search" autocomplete="off"><p class="muted" id="find-none" hidden data-i18n="no_match"></p>
 <div id="tunnels-grid" class="tunnels-grid"></div>
 </section>
 <section id="view-test" class="view hidden">
@@ -127,6 +130,7 @@
 <div id="coord-dir-table" class="table-wrap"></div>
 </div>
 </section>
+<section id="view-servers" class="view hidden"><div id="fleet" class="card"></div></section>
 <section id="view-monitor" class="view hidden"><div id="monitor" class="card"></div></section>
 <section id="view-settings" class="view hidden">
 <div class="subtabs" role="tablist">
@@ -143,6 +147,7 @@
 <button class="mnav-item active" data-view="dashboard" data-i18n="nav_dashboard"></button>
 <button class="mnav-item" data-view="tunnels" data-i18n="nav_tunnels"></button>
 <button class="mnav-item" data-view="test" data-i18n="nav_test"></button>
+<button class="mnav-item" data-view="servers" data-i18n="nav_servers"></button>
 <button class="mnav-item" data-view="monitor" data-i18n="nav_monitor"></button>
 <button class="mnav-item" data-view="settings" data-i18n="nav_settings"></button>
 </nav>

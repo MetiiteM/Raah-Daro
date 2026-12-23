@@ -160,3 +160,15 @@ sudo make soak   # run isolated Linux network namespace soak harness
 ```
 
 For manual CLI deployment, Ed25519 signed updates (`raah-daro update`), isolated Nginx `conf.d` reverse proxy snippets, and Telegram Bot details, see [deploy/README.md](../deploy/README.md).
+
+## Operator interface
+
+The web panel supports Persian (RTL) and English (LTR). Use the language control on the sign-in page or in the sidebar. Numeric readings, endpoint names and codes retain their left-to-right order.
+
+- **Dashboard** displays the selected route and aggregate tunnel traffic. CPU, memory and disk refer to the local Linux host. Disk usage covers the filesystem containing the panel data directory. CPU needs two readings at least one second apart. A dash indicates missing data. The small charts retain the last 45 session samples and reset on sign-out. Use Monitor for saved traffic history.
+- **Tunnels** filters by name. Logs opens Monitor with that name as a text filter. An empty result only means the visible log batch contains no match.
+- **Servers** lists previously paired nodes with management grants. Inspect fetches shared profiles. Starting or stopping a profile requires delegated write access and confirmation with the current revision. Stopping can disconnect users. Server enrollment remains a separate operation.
+- **Link test** displays overall progress, direct and reverse probe stages, and elapsed time. A running row indicates an active test, not a measured percentage. Each row clock begins when this tab first sees Testing. A missing duration remains unknown. Download and upload are relative to the dialer. Gaming ranks healthy zero-loss results by RTT plus jitter. Stability compares loss, then jitter and RTT.
+- **Monitor** provides event and service logs, filters, pause and history. **Settings** includes diagnostics, access, notifications, proxy, backup and system management.
+
+In the SSH menu use T for connection testing, W for web panel management, B for backups, D for dashboard and H for health. G and U open graceful setup and update controls. Numeric shortcuts remain available.

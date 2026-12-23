@@ -9,6 +9,10 @@ export async function system({api,apiURL,h,fa,field,pair,fmtBytes,pillClass,acti
   const stat=(label,value)=>h("div",{class:"tc-stat"},h("span",{text:label}),h("b",{dir:"ltr",text:value||"—"}));
   const secret=()=>h("input",{class:"input",type:"password",autocomplete:"new-password",required:true,maxlength:1024});
   const [info,status]=await Promise.all([api(root+"overview"),api("/api/v1/status").catch(()=>null)]);
+  if(!info?.services || typeof info.services!=="object"){
+    box.replaceChildren(note(fa("اطلاعات سیستم در دسترس نیست.","System information unavailable.")),action(fa("تازه‌سازی","Refresh"),renderSettings,"ghost",false));
+    return;
+  }
   const stats=h("div",{class:"tc-stats"},
     stat(fa("سیستم عامل","Platform"),info.platform),stat(fa("پردازندهٔ منطقی","Logical CPUs"),info.cpus),
     stat(fa("نسخهٔ پنل","Panel version"),info.panel_version),stat(fa("نسخهٔ دیمون","Daemon version"),status?.version));

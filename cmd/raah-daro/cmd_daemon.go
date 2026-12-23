@@ -906,10 +906,16 @@ func runDaemon(args []string) {
 			os.Exit(2)
 		}
 	}
+	// A newly initialized node needs its local API before the panel can
+	// create or import the first profile. Watch tolerates an absent default
+	// file until it appears. Explicit files are still validated above.
 	if !legacy && *profiles == "" {
-		fmt.Fprintln(os.Stderr, "Error: no tunnels configured in tunnels.yaml.")
-		fmt.Fprintln(os.Stderr, "Run 'sudo rd' and choose [1] Setup Iran or [2] Setup Kharej (or 'sudo rd addtunnel rd://...').")
-		os.Exit(2)
+		if os.Getenv("RAAH_DARO_ROLLOUT_WORKER") == "1" {
+			fmt.Fprintln(os.Stderr, "Error: supervised worker requires tunnels.yaml.")
+			os.Exit(2)
+		}
+		*profiles = filepath.Join(*dataDir, "tunnels.yaml")
+		fmt.Fprintln(os.Stderr, "Waiting for the first tunnel. Use the panel or sudo rd to set up this node.")
 	}
 	if err := validateDaemonDuplicatePorts(*listenAddr, *listenWSS, *listenH2, *listenSplitHTTP, *listenQUIC, *listenUDPObfs, *listenAsym); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)

@@ -46,6 +46,8 @@ def run(rd, root, stack):
         panel.call("resources", expected=401)
         panel.call("auth/login", {"token":token})
         page = browser.new_page(viewport={"width":1366 if role=="primary" else 390,"height":900})
+        page.on("response", lambda response: notice("HTTP "+str(response.status)+" "+response.url.split("?")[0].split("/lab/")[-1][:70]) if response.status >= 400 and "/lab/api/" in response.url else None)
+        page.on("pageerror",lambda _:notice("Browser script error"))
         page.set_default_timeout(12000)
         page.add_init_script(f"localStorage.setItem('rd_lang','{language}')")
         page.goto("http://"+panel.addr+"/lab/")
@@ -61,7 +63,7 @@ def run(rd, root, stack):
     left,right = panels
     def commit(p):
         p.locator("#modal-foot button").last.click()
-        p.wait_for_selector(".diff-row:visible")
+        p.wait_for_selector("#modal-body .diff-row:visible")
         p.locator("#modal-foot button").last.click()
     a.click("#qa-new-tunnel")
     a.locator(".choice").first.click()

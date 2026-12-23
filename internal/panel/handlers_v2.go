@@ -379,8 +379,13 @@ type profileManager interface {
 
 func applyProfilePatch(next *tunnels.Profile, patch map[string]json.RawMessage) (string, error) {
 	var revision string
+	var appendMapping struct {
+		Listen string `json:"listen"`
+		Target string `json:"target"`
+	}
 	allowed := map[string]any{
-		"revision": &revision, "endpoint": &next.Endpoint, "preset": &next.Preset,
+		"append_mapping": &appendMapping,
+		"revision":       &revision, "endpoint": &next.Endpoint, "preset": &next.Preset,
 		"quota_gb": &next.QuotaGB, "tcp_mss_clamp": &next.MSS, "enabled": &next.Enabled,
 	}
 	for field, raw := range patch {
@@ -391,6 +396,18 @@ func applyProfilePatch(next *tunnels.Profile, patch map[string]json.RawMessage) 
 	}
 	if revision == "" {
 		return "", errors.New("revision required")
+	}
+	if _, add := patch["append_mapping"]; add {
+		listen, target := strings.TrimSpace(appendMapping.Listen), strings.TrimSpace(appendMapping.Target)
+		if next.Mode == "l3" || listen == "" || target == "" {
+			return "", errors.New("a port mapping requires a listener and target on an L4 profile")
+		}
+		for _, existing := range next.Mappings {
+			if existing.Listen == listen {
+				return "", errors.New("listener already configured")
+			}
+		}
+		next.Mappings = append(slices.Clone(next.Mappings), tunnels.Mapping{Listen: listen, Target: target})
 	}
 	return revision, nil
 }

@@ -457,7 +457,7 @@ resBox.append(h("div", null,
 badge(hs.code || "IMPORTED"),
 "  " + (hs.detail || "")
 ));
-toast(fa("وارد شد · ","Imported ") + (res.profile?.name || ""));
+toast(fa("وارد شد · ","Imported ") + (res.profile?.name || res.profile?.Name || ""));
 await loadAll();
 } catch (e) { toast(e.message, "err"); }
 });

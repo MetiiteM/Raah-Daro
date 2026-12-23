@@ -1,0 +1,130 @@
+"""Run only on disposable Linux with loopback as the sole network interface."""
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import secrets
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from playwright.sync_api import sync_playwright
+from daemon_soak import Echo
+from panel_pair import Panel, port, stop, wait
+
+
+def notice(message):
+    print("::notice::" + message, flush=True)
+
+
+def run(rd, root, stack):
+    assert os.listdir("/sys/class/net") == ["lo"] or socket.if_nameindex() == [(1, "lo")]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RAAH_DARO_")}
+    start = time.monotonic()
+    pages, panels = [], []
+    def launch(*args, token=""):
+        proc = subprocess.Popen([rd, *map(str, args)], cwd=root, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(env, RAAH_DARO_PANEL_TOKEN=token))
+        stack.callback(stop, proc)
+        return proc
+
+    pw = stack.enter_context(sync_playwright())
+    browser = pw.chromium.launch(channel="chrome", args=["--disable-background-networking"])
+    stack.callback(browser.close)
+    for role, language in [("primary","en"),("secondary","fa")]:
+        node = root / role
+        assert launch("init","--dir",node,"--role",role).wait(15)==0
+        daemon = launch("daemon","--dir",node,"--status-interval","0")
+        wait(role, lambda: (node/"raah-daro.sock").exists() or daemon.poll() is not None)
+        assert daemon.poll() is None
+        panel, token = Panel(), secrets.token_hex(32)
+        launch("panel","--dir",node,"--listen",panel.addr,"--base-path","/lab/",
+               "--tls-mode","off","--enable-controls", token=token)
+        wait("panel", lambda: panel.call("auth/status"))
+        panel.call("resources", expected=401)
+        panel.call("auth/login", {"token":token})
+        page = browser.new_page(viewport={"width":1366 if role=="primary" else 390,"height":900})
+        page.set_default_timeout(12000)
+        page.add_init_script(f"localStorage.setItem('rd_lang','{language}')")
+        page.goto("http://"+panel.addr+"/lab/")
+        page.fill("#login-pass[name=token]",token)
+        page.click("#login-btn")
+        page.wait_for_selector("#resources .meter")
+        assert page.locator("html").get_attribute("dir")==("ltr" if language=="en" else "rtl")
+        assert not panel.call("tunnels").get("tunnels")
+        panels.append(panel)
+        pages.append(page)
+        notice(role+" panel sign-in "+language)
+    a,b = pages
+    left,right = panels
+    def commit(p):
+        p.locator("#modal-foot button").last.click()
+        p.wait_for_selector(".diff-row:visible")
+        p.locator("#modal-foot button").last.click()
+    a.click("#qa-new-tunnel")
+    a.locator(".choice").first.click()
+    a.locator("#modal-body input").first.fill("lab")
+    a.locator("#modal-body input[type=number]").first.fill(port().split(":")[1])
+    commit(a)
+    a.wait_for_selector("#modal-body p")
+    a.locator("#modal-foot button").last.click()
+    link = a.locator("#modal-body .code-box").first.inner_text()
+    assert link.startswith("rd://")
+    notice("Saved and exported first profile")
+    b.click("#qa-import")
+    b.fill("#modal-body textarea",link)
+    b.locator("#modal-foot button").last.click()
+    b.wait_for_selector("#modal-body .code-box",timeout=30000)
+    b.keyboard.press("Escape")
+    wait("both up",lambda: all(n.live().get("state")=="UP" for n in panels))
+    notice("Both daemons UP after browser pairing")
+    server=stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1",0),Echo))
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    stack.callback(server.shutdown)
+    addr=port()
+    b.click("[data-view=tunnels]:visible")
+    b.locator(".tc-actions button").nth(1).click()
+    b.click("#modal-body details:has(#map-listen) summary")
+    b.fill("#map-listen",addr)
+    b.fill("#map-target","127.0.0.1:"+str(server.server_address[1]))
+    commit(b)
+    b.wait_for_selector("#modal-backdrop",state="hidden")
+    def connect():
+        return socket.create_connection(("127.0.0.1",int(addr.split(":")[1])),timeout=2)
+    def exchange(s):
+        payload=secrets.token_bytes(2048)
+        s.sendall(payload)
+        assert s.recv(len(payload),socket.MSG_WAITALL)==payload
+    def probe():
+        with connect() as s:
+            exchange(s)
+        return True
+    wait("initial echo",probe)
+    notice(f"First reply after {time.monotonic()-start:.2f}s including browser startup and setup")
+    with connect() as stream:
+        for _ in range(20):
+            exchange(stream)
+            probe()
+    for target in ["OFF","UP"]:
+        b.locator(".tc-actions button").nth(2).click()
+        wait(target,lambda:right.live().get("state")==target)
+        b.click("#btn-refresh-tunnels")
+        b.wait_for_selector('article[data-status="'+target.lower()+'"]')
+    wait("recovery",probe)
+    for panel in panels:
+        sample=panel.call("resources")
+        assert all(0<=sample[k]<=100 for k in ["cpu_pct","disk_pct","ram_pct"])
+    notice("20 persistent + 20 fresh echoes, stop/start, recovery and Linux resources passed")
+
+
+if __name__=="__main__":
+    try:
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+            run(str(Path(sys.argv[1]).absolute()),Path(temp),stack)
+    except Exception as exc:
+        import traceback
+        lines=[str(frame.lineno) for frame in traceback.extract_tb(exc.__traceback__) if frame.filename==__file__]
+        print("::error::"+type(exc).__name__+" in journey lines "+",".join(lines))
+        sys.exit(1)

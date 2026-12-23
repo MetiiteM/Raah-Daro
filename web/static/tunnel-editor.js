@@ -43,7 +43,22 @@ return data;
 }
 function openEditModal(tn) {
 const endpoint = input(tn.endpoint);
-editor(tn,tn,input(tn.preset || "balance"),[field(fa("نشانی","Endpoint"),endpoint)],()=>({endpoint:endpoint.value.trim()}));
+const fields=[field(fa("نشانی","Endpoint"),endpoint)];
+const listen=input("","text",{id:"map-listen",required:false,placeholder:"127.0.0.1:8080"});
+const target=input("","text",{id:"map-target",required:false,placeholder:"127.0.0.1:80"});
+if(tn.mode!=="l3"){
+  const mappings=(tn.mappings||[]).map(m=>h("bdi",{dir:"ltr",text:m.Listen+" → "+m.Target}));
+  fields.push(h("details",{class:"advanced"},
+    h("summary",{text:fa("افزودن نگاشت سرویس","Add service mapping")}),
+    ...mappings,h("p",{class:"muted",text:fa("آدرس محلی روی همین سرور باز می‌شود. سرویس مقصد در سمت مقابل است.","The listener opens on this server. The target is reached from the other end.")}),
+    field(fa("نشانی و پورت محلی","Local listener"),listen),
+    field(fa("نشانی و پورت مقصد","Remote target"),target)));
+}
+editor(tn,tn,input(tn.preset || "balance"),fields,()=>{
+  const patch={endpoint:endpoint.value.trim()};
+  if(listen.value.trim()||target.value.trim())patch.append_mapping={listen:listen.value.trim(),target:target.value.trim()};
+  return patch;
+});
 }
 function editor(tn,initial,preset,fields,read,guided=false) {
 const revision = state.revision;
@@ -71,12 +86,12 @@ review.disabled=true;
 try {
 const dry = await api(url+"?dry_run=true",opts);
 if (!review.isConnected || $("modal-backdrop").classList.contains("hidden") || !dry?.dry_run) return;
-const labels = {name:"نام",direction:"جهت",endpoint:"نشانی",carry_udp:"انتقال UDP",enabled:"فعال",preset:"پیش‌تنظیم",quota_gb:"سهمیه (GB)",tcp_mss_clamp:"TCP MSS"};
+const labels = {append_mapping:"نگاشت جدید",name:"نام",direction:"جهت",endpoint:"نشانی",carry_udp:"انتقال UDP",enabled:"فعال",preset:"پیش‌تنظیم",quota_gb:"سهمیه (GB)",tcp_mss_clamp:"TCP MSS"};
 Object.assign(labels,{wire_profile:"پروفایل انتقال",mode:"حالت",tun_name:"نام رابط",tun_cidr:"شبکهٔ رابط",peer_cidr:"شبکهٔ همتا"});
 const changes = Object.entries(data).filter(([k])=>k!=="revision").map(([k,v]) =>
 h("div",{class:"diff-row"},h("strong",{text:fa(labels[k]||k,k.replaceAll("_"," "))}),
-tn && h("bdi",{class:"muted",text:String(tn[k]??"—")+" →"}),
-h("bdi",{text:typeof v==="boolean"?v?fa("بله","Yes"):fa("خیر","No"):String(v)})));
+tn && k!=="append_mapping" && h("bdi",{class:"muted",text:String(tn[k]??"—")+" →"}),
+h("bdi",{dir:"auto",text:k==="append_mapping"?v.listen+" → "+v.target:typeof v==="boolean"?v?fa("بله","Yes"):fa("خیر","No"):String(v)})));
 const save = action(t("apply"),async () => {
 save.disabled=true;
 try {

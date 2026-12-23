@@ -1,0 +1,54 @@
+name: Operator journey
+on:
+  push:
+    branches: [design/rd-210]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: node --test tests/*.test.cjs
+      - run: make check
+      - run: make test-installer
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Install local candidate on a disposable VM
+        env:
+          LAB: ${{ runner.environment }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          test "$LAB" = github-hosted
+          test ! -e /usr/local/bin/raah-daro
+          test ! -e /etc/raah-daro
+          python3 -m venv "$RUNNER_TEMP/ux"
+          "$RUNNER_TEMP/ux/bin/pip" -q install playwright
+          GOPROXY=off make build
+          sudo bash install.sh --offline bin/raah-daro --sha256 "$(sha256sum bin/raah-daro | cut -d' ' -f1)" --no-menu
+          cmp bin/raah-daro /usr/local/bin/rd
+          test "$(systemctl show raah-daro.service -p User --value)" = raah-daro
+          sudo test -f /etc/raah-daro/daemon.env
+          echo "::notice::Clean offline installation verified"
+      - name: Browser setup, live traffic and recovery on loopback only
+        run: |
+          sudo unshare -n bash -ec 'ip link set lo up; exec runuser -u runner -- "$1" -B tests/e2e/operator_journey.py /usr/local/bin/rd' _ "$RUNNER_TEMP/ux/bin/python"
+      - name: Check paired profiles, updates and history
+        run: python3 -B tests/e2e/panel_pair.py /usr/local/bin/raah-daro

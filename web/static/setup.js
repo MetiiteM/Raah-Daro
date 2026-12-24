@@ -1,5 +1,5 @@
 export function setupTools({$,h,fa,t,action,field,openModal,closeModal,cancel,api,toast,copyText,pathFor,loadAll,openEditModal,applyControlPermission,stateProfile}){
-  function connection(name){
+  function connection(name,imported=false){
     const status=h("div",{class:"link-status",role:"status"});
     const message=h("strong",{text:fa("در انتظار اتصال","Waiting for connection")});
     const detail=h("p",{class:"muted"});
@@ -21,9 +21,9 @@ export function setupTools({$,h,fa,t,action,field,openModal,closeModal,cancel,ap
         message.textContent=up?fa("تونل متصل است","Tunnel connected"):fa("در انتظار اتصال","Waiting for connection");
         status.classList.toggle("linked",up);
         detail.textContent=up?[name,profile.protocol,profile.rtt>0?profile.rtt.toFixed(1)+" ms":""].filter(Boolean).join(" · "):
-          profile?.reason||fa("لینک را در پنل سمت مقابل وارد کنید و فعال بودن هر دو سرویس را بررسی کنید.","Import the link on the other server and check that both services are running.");
+          profile?.reason||(imported?fa('لینک وارد شد. فعال بودن سرویس را در هر دو سمت بررسی کنید.','Link imported. Check that both services are running.'):fa("لینک را در پنل سمت مقابل وارد کنید و فعال بودن هر دو سرویس را بررسی کنید.","Import the link on the other server and check that both services are running."));
         selected=profile;
-        service.hidden=!profile||profile.mode==="l3";
+        service.hidden=!up||profile.mode==="l3";
         if(up)return;
       }catch{detail.textContent=fa("وضعیت در دسترس نیست.","Status unavailable.");}
       if(status.isConnected)setTimeout(tick,3000);
@@ -46,7 +46,7 @@ export function setupTools({$,h,fa,t,action,field,openModal,closeModal,cancel,ap
         const hs=res.handshake||{};
         openModal(fa("نتیجهٔ جفت‌سازی","Pairing result"),[
           h("div",{class:"code-box",dir:"auto",text:[name,hs.code,hs.detail].filter(Boolean).join(" · ")}),
-          name?connection(name):null
+          name?connection(name,true):null
         ],[action(fa("بستن","Close"),closeModal,"ghost",false)]);
       }catch(e){feedback.textContent=e.message;applyControlPermission(apply);}
     });

@@ -175,6 +175,7 @@ func (m *Menu) profileSummary(width int, profiles []tunnels.Profile, status *api
 	p := m.p()
 	if len(profiles) == 0 {
 		m.println(p.muted("  No tunnels configured."))
+		m.println("  " + p.cyan("[1] Create link   [2] Import link"))
 		return
 	}
 	live := map[string]tunnels.Status{}

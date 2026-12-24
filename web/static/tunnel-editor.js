@@ -97,7 +97,8 @@ if(data.mappings){
   for(const {key,from,to} of diff){
     changes.push(h("div",{class:"diff-row"},
       h("strong",{text:!from?fa("افزودن","Add"):!to?fa("حذف","Remove"):fa("تغییر","Change")}),
-      h("bdi",{text:key}),h("bdi",{dir:"ltr",text:[from?.Target,to?.Target].filter(Boolean).join(" → ")})));
+      h("span",{class:"port-route",dir:"ltr"},h("bdi",{text:key}),h("span",{text:"→"}),
+        h("bdi",{text:[from?.Target,to?.Target].filter(Boolean).join(" → ")}))));
   }
 }
 const save = action(t("apply"),async () => {

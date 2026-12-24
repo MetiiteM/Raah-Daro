@@ -172,3 +172,22 @@ The web panel supports Persian (RTL) and English (LTR). Use the language control
 - **Monitor** provides event and service logs, filters, pause and history. **Settings** includes diagnostics, access, notifications, proxy, backup and system management.
 
 In the SSH menu use T for connection testing, W for web panel management, B for backups, D for dashboard and H for health. G and U open graceful setup and update controls. Numeric shortcuts remain available.
+
+### First connection and port changes
+
+1. Choose **New tunnel** on the first panel. Review the role and endpoint, save the profile and copy the setup link. Treat the link as a secret.
+2. Import the link on the other panel. Keep the setup windows open to see the connection state on both hosts. In SSH, the equivalent starting points are **1** for setup and **2** for import.
+3. Once connected, choose **Configure service** for a port-forwarding profile. Verify the application through its listener. A connected peer alone does not confirm that a backend is reachable.
+
+Use **Add row** or paste one mapping per line in **Bulk add**. For example, the following listeners accept only local connections.
+
+```text
+127.0.0.1:8082=127.0.0.1:82
+127.0.0.1:8083=127.0.0.1:83
+```
+
+Review additions, removals and destination changes before applying. Resolve duplicate listeners and wildcard conflicts first. Changing an existing destination or removing a listener can interrupt sessions. If another operator saved changes, reopen the editor and review the latest configuration.
+
+### Reading link tests
+
+The estimate needs at least two timed results. It can change as slower probes finish. Compare the same protocol and direction under similar conditions. The panel keeps up to eight result summaries in browser storage for this origin when available. They are local to that browser profile. Use **Clear history** on a shared device.

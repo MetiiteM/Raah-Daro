@@ -185,3 +185,7 @@
   .modal-body .stages,.link-status,.mapping-row{animation:rd-arrive .18s ease-out}
   @keyframes rd-arrive{from{opacity:.4;transform:translateY(3px)}}
 }
+.ports .form-err:empty{display:none}
+.diff-row .port-route{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;max-width:100%;font:12px var(--font-mono)}
+.port-route bdi{min-width:0;overflow-wrap:anywhere}
+.port-route span{color:var(--muted)}

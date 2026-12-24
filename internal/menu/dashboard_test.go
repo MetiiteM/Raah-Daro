@@ -47,3 +47,18 @@ func TestDashboardProfileSummary(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestEmptyDashboardShortcuts(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	var out bytes.Buffer
+	m := New(Options{Out: &out})
+	m.profileSummary(40, nil, nil)
+	if !strings.Contains(out.String(), "[1] Create link   [2] Import link") {
+		t.Fatal(out.String())
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		if utf8.RuneCountInString(line) > 40 {
+			t.Fatal(line)
+		}
+	}
+}

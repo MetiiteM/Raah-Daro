@@ -52,3 +52,38 @@ jobs:
           sudo unshare -n bash -ec 'ip link set lo up; exec runuser -u runner -- "$1" -B tests/e2e/operator_journey.py /usr/local/bin/rd' _ "$RUNNER_TEMP/ux/bin/python"
       - name: Check paired profiles, updates and history
         run: python3 -B tests/e2e/panel_pair.py /usr/local/bin/raah-daro
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RD_LAB_RUNNER: ${{ runner.environment }}
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Install 2.0.3 and rehearse graceful update and rollback
+        run: |
+          set -euo pipefail
+          test "$RD_LAB_RUNNER" = github-hosted
+          test ! -e /usr/local/bin/raah-daro
+          work=$(mktemp -d)
+          mkdir "$work/previous"
+          git archive e69642f6b177d2ebd9ff81aaf9f8cf408dce57aa | tar -x -C "$work/previous"
+          (cd "$work/previous" && make build COMMIT=e69642f)
+          cp "$work/previous/bin/raah-daro" "$work/rc"
+          cp "$work/rc" "$work/base"
+          sudo bash "$work/previous/install.sh" --offline "$work/base" --sha256 "$(sha256sum "$work/base" | cut -d' ' -f1)" --no-menu
+          sudo systemctl stop raah-daro.service
+          make build
+          cp bin/raah-daro "$work/rc2"
+          python3 -B tests/e2e/rollout_lab.py "$work" 2>&1 | tee "$work/report" || {
+            grep -E '^  File .*rollout_lab.py|^AssertionError|^RuntimeError|^Error: |^subprocess.' "$work/report" | tail -5 | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }

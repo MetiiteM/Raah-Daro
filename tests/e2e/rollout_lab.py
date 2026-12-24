@@ -47,7 +47,8 @@ def rehearsal(work, stack):
         if asset:
             args += ["--offline",str(asset),"--sha256",hashlib.sha256(asset.read_bytes()).hexdigest()]
         return args
-    sp.run(deploy("update",rc2),check=True)
+    if (work/"base").read_bytes()!=rc1.read_bytes():
+        sp.run(deploy("update",rc2),check=True)
     backend=stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1",0),Echo))
     backend.daemon_threads=True
     threading.Thread(target=backend.serve_forever,daemon=True).start()
@@ -127,6 +128,9 @@ def rehearsal(work, stack):
     sp.run(deploy("update",rc1),check=True)
     assert slot()=="green"
     wait("initial drain",lambda:idle("blue"))
+    def configs():
+        return [sp.check_output(["sudo","cat",root/name/"tunnels.yaml"]) for name in slots]
+    original=configs()
     held=[]
     def hold():
         s=stack.enter_context(socket.create_connection(client,timeout=2))
@@ -164,6 +168,7 @@ def rehearsal(work, stack):
             time.sleep(.05)
         assert cmd.wait()==0 and pid()==main and slot()!=before
         assert binary.read_bytes()==(asset or rc1).read_bytes()
+        assert configs()==original, "slot configuration changed"
         for s in held:
             ping(s,b"still open")
         print("::notice title=Graceful "+action+"::"+json.dumps(dict(

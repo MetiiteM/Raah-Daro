@@ -1,4 +1,6 @@
-# Raah-Daro v2.0.3
+# Raah-Daro v2.1.0-rc.2
+
+> Release candidate for evaluation. The online installer defaults to the latest stable release.
 
 Encrypted server-to-server tunnels with Ed25519 mutual TLS 1.3, direct and reverse connections, ten transports, optional L3 TUN, a terminal menu and a self-hosted web panel.
 

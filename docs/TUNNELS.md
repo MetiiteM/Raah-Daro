@@ -210,3 +210,11 @@ affecting every session can still interrupt applications.
 ## Additional profiles
 
 The same direction and peer checks apply to `wg-udp` and `dnstt`. DNS is emergency-only and requires an explicit endpoint. `asymmetric-quic` accepts a unicast IPv4 endpoint with no URL options, requires an enrolled IPv4 peer and does not enable source overrides. See [carrier and test matrix](CHANGELOG_V7_ADDON_PROTOCOLS.md).
+
+## Choosing where a port opens in 2.1
+
+The listener accepts clients on its own host. The target is reached from the opposite host. Direct and reverse describe which peer dials the tunnel. Either peer can own a listener.
+
+For a local web service on server B, create a forward on A such as `127.0.0.1:8080=127.0.0.1:80`. Leave forwarding rules out of the pairing link. Import it on B and test port 8080 on A. To accept connections on B instead, configure the forward there or choose the importing host in the terminal wizard. Mirroring opens a second listener with the same address and reverses the target perspective. Check both hosts for conflicts and unintended public exposure.
+
+New interactive pairing exports omit mappings by default. For the panel, request `GET /api/v1/tunnels/{name}/link?include_mappings=true` to include them. Pass `accept_mappings` on import to accept or drop included listeners. Omitting the import field retains the legacy behavior for API clients. Existing profiles and offline configuration links are unchanged.

@@ -1,15 +1,13 @@
-"""Drive both setup menus in a disposable, pair of Linux namespaces without a default route."""
+"""Drive both setup menus in a disposable pair of Linux namespaces without a default route."""
 from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
 import socket
-import socketserver
 import subprocess as sp
 import sys
 import tempfile
-import threading
-from daemon_soak import Echo
+from daemon_soak import ping
 from panel_pair import port, stop, wait
 
 
@@ -19,9 +17,21 @@ def exercise(stack, rd):
     peer = ["sudo","-n","ip","netns","exec","rd-peer","runuser","-u","runner","--"]
     root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
     left, right = root/"left", root/"right"
-    backend = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 0), Echo))
-    threading.Thread(target=backend.serve_forever, daemon=True).start()
-    stack.callback(backend.shutdown)
+    # Only the peer has this echo service. It is unreachable from the
+    # creator unless the primary listener forwards the request.
+    server = """
+import socketserver
+class Echo(socketserver.BaseRequestHandler):
+    def handle(self):
+        while data := self.request.recv(256):
+            self.request.sendall(data)
+with socketserver.TCPServer(("127.0.0.1", 0), Echo) as srv:
+    print(srv.server_address[1], flush=True)
+    srv.serve_forever()
+"""
+    backend = sp.Popen(peer+["python3","-c",server], stdout=sp.PIPE)
+    stack.callback(stop,backend)
+    dst = int(backend.stdout.readline())
     listen = port()
     tunnel = port()
     while tunnel == listen:
@@ -38,8 +48,7 @@ def exercise(stack, rd):
         proc.stdin.flush()
         return output
 
-    dst = backend.server_address[1]
-    log = menu(left, f"1\n1\n2\n1\nlab\n192.0.2.1\n{tunnel.split(':')[1]}\n1\n0\n0\n{listen}=127.0.0.1:{dst}\n")
+    log = menu(left, f"1\n1\n2\n1\nlab\n192.0.2.1\n{tunnel.split(':')[1]}\n1\n0\n0\n{listen}=127.0.0.1:{dst}\n\n")
     token = wait("setup link", lambda: re.search(r"rd://\S{12,}", log.read_text(errors="replace")))
     menu(right,"2\n1\n"+token[0]+"\n")
     wait("import",lambda: (right/"tunnels.yaml").exists())
@@ -49,12 +58,12 @@ def exercise(stack, rd):
                         stdout=sp.DEVNULL,stderr=sp.DEVNULL)
         stack.callback(stop,proc)
 
+    assert listen in (left/"tunnels.yaml").read_text()
+    assert listen not in (right/"tunnels.yaml").read_text()
+
     def probe():
-        # Both profiles retain the forwarding rule. Dial the secondary listener
-        # so the request crosses the veth to the primary echo service.
-        script = "import socket,sys; s=socket.create_connection(('127.0.0.1',int(sys.argv[1])),2); s.sendall(b'first'); assert s.recv(5,socket.MSG_WAITALL)==b'first'"
-        if sp.run(peer+["python3","-c",script,listen.split(":")[1]],timeout=6,stderr=sp.DEVNULL).returncode:
-            return False
+        with socket.create_connection(("127.0.0.1",int(listen.split(":")[1])),timeout=2) as sock:
+            ping(sock,os.urandom(64))
         return True
 
     wait("terminal first echo",probe)

@@ -189,3 +189,9 @@
 .diff-row .port-route{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;max-width:100%;font:12px var(--font-mono)}
 .port-route bdi{min-width:0;overflow-wrap:anywhere}
 .port-route span{color:var(--muted)}
+.port-permission{display:flex;align-items:flex-start;gap:10px;margin-block:12px;padding:12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.port-permission input{flex:none;width:18px;height:18px;accent-color:var(--cyan);margin:2px 0}
+.port-permission strong,.port-permission small{display:block;line-height:1.6}
+.port-permission small{margin-block-start:4px}
+.port-permission:has(input:checked){border-color:var(--amber)}
+.share-content .code-box{margin-block:12px}

@@ -2,6 +2,7 @@ package setuplink
 
 import (
 	"context"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -119,5 +120,33 @@ func TestApplyBundleAutoTrustsPeerAndSavesYAML(t *testing.T) {
 	f, _, _, err := tunnels.ReadProfiles(filepath.Join(kharejDir, "tunnels.yaml"))
 	if err != nil || len(f.Tunnels) != 1 || f.Tunnels[0].Name != "edge-1" {
 		t.Fatalf("expected saved tunnels.yaml profile edge-1, got %+v err=%v", f.Tunnels, err)
+	}
+}
+
+func TestImportMappingConsent(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	p := tunnels.Profile{Name: "local", Direction: "reverse", Endpoint: "0.0.0.0:19443", Preset: "balance", Mappings: []tunnels.Mapping{{Listen: addr, Target: "127.0.0.1:80"}}}
+	env, err := BuildEnvelopeFromProfile(t.TempDir(), "203.0.113.10", p, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := EncodeBundle(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, allow := range []bool{false, true} {
+		d := t.TempDir()
+		got, _, err := ApplyBundleWithMappings(context.Background(), d, filepath.Join(d, "absent.sock"), link, "secondary", allow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(got.Mappings) == 1) != allow {
+			t.Fatalf("accept=%v got %v", allow, got.Mappings)
+		}
 	}
 }

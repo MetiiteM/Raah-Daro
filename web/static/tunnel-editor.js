@@ -22,9 +22,11 @@ const wire = select(["fake-tcp","udp"]);
 const wp = field(fa("پروفایل انتقال","Wire profile"),wire);
 const host = input("0.0.0.0");
 const port = input(0,"number",{min:1,max:65535});
+const ports=portFields({},{h,fa,field,input,action,pair});
 proto.onchange = () => {
 port.value=defaultPort(proto.value);
 wp.hidden=proto.value!=="asymmetric-quic";
+ports.view.hidden=proto.value==="l3";
 };
 proto.onchange();
 const preset = select(["balance","turbo","aggressive","throughput"],pf.preset);
@@ -34,11 +36,16 @@ dir.onchange();
 editor(null,pf,preset,[
 pair(field(fa("نام تونل","Name"),name),field(fa("جهت","Direction"),dir)),
 help,field(fa("پروتکل","Transport"),proto),wp,
-pair(field(fa("میزبان","Host"),host),field(fa("پورت","Port"),port))
+pair(field(fa("میزبان","Host"),host),field(fa("پورت تونل","Tunnel port"),port)),ports.view
 ], () => {
 const data = {name:name.value.trim(),direction:dir.value,
 endpoint:buildEndpoint(proto.value,host.value.trim(),+port.value),carry_udp:true,enabled:true};
 if (!wp.hidden) data.wire_profile=wire.value;
+if(!ports.view.hidden){
+  const patch=ports.read();
+  if(!patch)return null;
+  Object.assign(data,patch);
+}
 if (proto.value==="l3") Object.assign(data,{carry_udp:false,mode:"l3",tun_name:"rdtun0",tun_cidr:"10.200.0.1/30",peer_cidr:"10.200.0.2/30",mtu:1380});
 return data;
 },guided);
@@ -92,7 +99,8 @@ h("div",{class:"diff-row"},h("strong",{text:fa(labels[k]||k,k.replaceAll("_"," "
 tn && k!=="append_mapping" && h("bdi",{class:"muted",text:String(tn[k]??"—")+" →"}),
 h("bdi",{dir:"auto",text:k==="append_mapping"?v.listen+" → "+v.target:typeof v==="boolean"?v?fa("بله","Yes"):fa("خیر","No"):String(v)})));
 if(data.mappings){
-  const diff=mappingDiff(tn.mappings||[],data.mappings);
+  const diff=mappingDiff(tn?.mappings||[],data.mappings);
+  changes.push(h("p",{class:"direction-note",text:fa("ورودی این سرور ← سرویس روی سرور مقابل","Listener on this server → service on the peer")}));
   if(diff.some(d=>d.from))changes.push(h("p",{class:"form-err",text:fa("ویرایش یا حذف نگاشت ممکن است اتصال‌های این تونل را قطع کند.","Changing or removing a mapping can interrupt connections on this tunnel.")}));
   for(const {key,from,to} of diff){
     changes.push(h("div",{class:"diff-row"},

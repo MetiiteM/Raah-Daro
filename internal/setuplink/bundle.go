@@ -217,6 +217,8 @@ func BuildPairingEnvelope(ctx context.Context, dir, socket, host string, p tunne
 	if strings.TrimSpace(host) == "" {
 		return Envelope{}, errors.New("pairing address is required")
 	}
+	// A listener belongs to the host that created it unless explicitly shared.
+	p.Mappings = nil
 	env, err := BuildEnvelopeFromProfile(dir, host, p, 3)
 	if err != nil {
 		return Envelope{}, err
@@ -234,6 +236,11 @@ func BuildPairingEnvelope(ctx context.Context, dir, socket, host string, p tunne
 
 // ExportBundle exports a named tunnel profile as a v2 rd:// link with embedded identity.
 func ExportBundle(ctx context.Context, dir, socket, name, host string) (string, error) {
+	return ExportBundleWithMappings(ctx, dir, socket, name, host, false)
+}
+
+// ExportBundleWithMappings controls forwarding rules without changing the stored source profile.
+func ExportBundleWithMappings(ctx context.Context, dir, socket, name, host string, include bool) (string, error) {
 	if _, err := EnsureIdentity(dir, "primary"); err != nil {
 		return "", err
 	}
@@ -247,6 +254,9 @@ func ExportBundle(ctx context.Context, dir, socket, name, host string) (string, 
 			env, err := BuildPairingEnvelope(ctx, dir, socket, host, x)
 			if err != nil {
 				return "", err
+			}
+			if include {
+				env.Profile.Mappings = x.Mappings
 			}
 			return EncodeBundle(env)
 		}
@@ -314,9 +324,17 @@ func RewriteEndpointHost(endpoint, remoteHost string) string {
 // trusts the embedded remote Ed25519 identity in peers.json, and saves the matching profile
 // into tunnels.yaml (live socket if daemon is running, or atomic offline edit).
 func ApplyBundle(ctx context.Context, dir, socket, link, localRole string) (tunnels.Profile, Envelope, error) {
+	return ApplyBundleWithMappings(ctx, dir, socket, link, localRole, true)
+}
+
+// ApplyBundleWithMappings controls forwarding rules without changing the stored source profile.
+func ApplyBundleWithMappings(ctx context.Context, dir, socket, link, localRole string, accept bool) (tunnels.Profile, Envelope, error) {
 	env, err := DecodeBundle(link)
 	if err != nil {
 		return tunnels.Profile{}, env, err
+	}
+	if !accept {
+		env.Profile.Mappings = nil
 	}
 	if localRole == "" {
 		localRole = "secondary"

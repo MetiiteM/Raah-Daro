@@ -70,13 +70,14 @@ func (s *Server) exportTunnelLink(ctx context.Context, r *http.Request) (any, er
 	b, ok := s.cfg.Backend.(interface {
 		Manage(context.Context, managed.Request) (managed.Response, error)
 	})
+	include := r.URL.Query().Get("include_mappings") == "true"
 	var link string
 	if !ok {
 		if s.cfg.DataDir == "" {
 			return nil, errors.New("management unavailable")
 		}
 		var err error
-		link, err = setuplink.ExportBundle(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), name, host)
+		link, err = setuplink.ExportBundleWithMappings(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), name, host, include)
 		if err != nil {
 			return nil, err
 		}
@@ -94,8 +95,14 @@ func (s *Server) exportTunnelLink(ctx context.Context, r *http.Request) (any, er
 					if eErr != nil {
 						return nil, eErr
 					}
+					if include {
+						env.Profile.Mappings = p.Mappings
+					}
 					link, err = setuplink.EncodeBundle(env)
 				} else {
+					if !include {
+						p.Mappings = nil
+					}
 					link, err = setuplink.Encode(p)
 				}
 				if err != nil {
@@ -117,8 +124,9 @@ func (s *Server) exportTunnelLink(ctx context.Context, r *http.Request) (any, er
 
 func (s *Server) applyTunnelLink(ctx context.Context, w http.ResponseWriter, r *http.Request) (any, int, error) {
 	var req struct {
-		Link string `json:"link"`
-		Role string `json:"role,omitempty"`
+		Link           string `json:"link"`
+		AcceptMappings *bool  `json:"accept_mappings,omitempty"`
+		Role           string `json:"role,omitempty"`
 	}
 	if err := decodeControlJSON(w, r, &req); err != nil {
 		return nil, http.StatusBadRequest, errors.New("invalid JSON payload")
@@ -132,7 +140,7 @@ func (s *Server) applyTunnelLink(ctx context.Context, w http.ResponseWriter, r *
 		if role == "" {
 			role = "secondary"
 		}
-		p, env, err := setuplink.ApplyBundle(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), raw, role)
+		p, env, err := setuplink.ApplyBundleWithMappings(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), raw, role, req.AcceptMappings == nil || *req.AcceptMappings)
 		if err != nil {
 			return nil, http.StatusBadRequest, err
 		}
@@ -151,6 +159,9 @@ func (s *Server) applyTunnelLink(ctx context.Context, w http.ResponseWriter, r *
 	v, err := b.Manage(ctx, managed.Request{Action: "list"})
 	if err != nil {
 		return nil, http.StatusServiceUnavailable, err
+	}
+	if req.AcceptMappings != nil && !*req.AcceptMappings {
+		env.Profile.Mappings = nil
 	}
 	for _, existing := range v.Profiles {
 		if existing.Name == env.Profile.Name {

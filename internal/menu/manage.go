@@ -151,7 +151,7 @@ func (m *Menu) manageTunnels(ctx context.Context) bool {
 			if lErr != nil {
 				return m.handleErr(lErr)
 			}
-			if prof, _, aErr := setuplink.ApplyBundle(ctx, m.opts.DataDir, m.opts.SocketPath, link, "secondary"); aErr != nil {
+			if prof, _, aErr := m.importSetupLink(ctx, link); aErr != nil {
 				m.errMsg(aErr.Error())
 			} else {
 				syncDataDirOwner(m.opts.DataDir)
@@ -220,7 +220,16 @@ func (m *Menu) manageSingleTunnel(ctx context.Context, tPath, rev string, prof t
 		m.pause()
 	case "1":
 		host := detectPublicHintIP()
-		if link, err := setuplink.ExportBundle(ctx, m.opts.DataDir, m.opts.SocketPath, prof.Name, host); err != nil {
+		include := false
+		if len(prof.Mappings) > 0 {
+			m.previewForwards(prof.Mappings)
+			var err error
+			include, err = m.promptConfirm("Include these listeners for the other server too?", false)
+			if err != nil {
+				return m.handleErr(err)
+			}
+		}
+		if link, err := setuplink.ExportBundleWithMappings(ctx, m.opts.DataDir, m.opts.SocketPath, prof.Name, host, include); err != nil {
 			m.errMsg(err.Error())
 		} else {
 			m.println("\n  " + m.p().amber(link))

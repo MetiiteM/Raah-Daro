@@ -168,15 +168,7 @@ func (m *Menu) promptCustomTune(p *tunnels.Profile, proto, role string) error {
 			}
 		}
 	} else {
-		if raw, e := m.promptLine("Optional forward (0.0.0.0:443=127.0.0.1:443|127.0.0.1:444, blank skip)", ""); e == nil && strings.TrimSpace(raw) != "" {
-			parts := strings.SplitN(strings.TrimSpace(raw), "=", 2)
-			if len(parts) == 2 {
-				p.Mappings = append(p.Mappings, tunnels.Mapping{
-					Listen: strings.TrimSpace(parts[0]),
-					Target: strings.TrimSpace(parts[1]),
-				})
-			}
-		}
+		return m.promptForward(p)
 	}
 	return nil
 }
@@ -185,7 +177,7 @@ func (m *Menu) promptCustomTune(p *tunnels.Profile, proto, role string) error {
 // tunnels.yaml, starting daemon-hosted bootstrap, and printing ONE rd:// link & QR.
 func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string, prefillMSS int) bool {
 	m.clearScreen()
-	m.renderSectionTitle("1", "Setup Iran (Primary Node)", "Single source: tunnels.yaml · Auto Ed25519 · Outputs ONE rd:// link & QR")
+	m.renderSectionTitle("1", "Setup Iran (Primary Node)", "Choose who dials, then where users connect.")
 	p := m.p()
 
 	// Step 1/4: Direction
@@ -205,7 +197,7 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 	// Step 2/4: Mode
 	m.printf("\n  %s %s\n", p.amber("[Step 2/4]"), p.bold("Setup Mode"))
 	mode, err := m.promptChoice("Choose mode", []MenuChoice{
-		{Key: "quick", Label: "Quick Setup (Smart Defaults)", IsDefault: true},
+		{Key: "quick", Label: "Quick Setup (defaults and optional forwarding)", IsDefault: true},
 		{Key: "custom", Label: "Custom / Manual Fine-Tune (preset, quota, MSS, mappings, L3 TUN)"},
 	}, "quick")
 	if err != nil {
@@ -309,6 +301,15 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		}
 	}
 
+	if mode == "quick" && proto != "l3" && m.opts.PauseOnAction {
+		if err := m.promptForward(&prof); err != nil {
+			return m.handleErr(err)
+		}
+	}
+	peerMappings, err := m.chooseListeners(&prof)
+	if err != nil {
+		return m.handleErr(err)
+	}
 	if _, err := setuplink.EnsureIdentity(m.opts.DataDir, "primary"); err != nil {
 		m.errMsg("Initialize primary identity failed: " + err.Error())
 		m.pause()
@@ -331,6 +332,7 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 		m.pause()
 		return false
 	}
+	env.Profile.Mappings = peerMappings
 	link, err := setuplink.EncodeBundle(env)
 	if err != nil {
 		m.errMsg("Saved tunnel, failed to encode rd:// link: " + err.Error())
@@ -361,9 +363,9 @@ func (m *Menu) runSetupIran(ctx context.Context, prefillProto, prefillDir string
 // runSetupKharej offers 1-step rd:// sync (with live VerifyTunnelHandshake) or dedicated manual setup.
 func (m *Menu) runSetupKharej(ctx context.Context) bool {
 	m.clearScreen()
-	m.renderSectionTitle("2", "Setup Kharej (Secondary Node)", "1-step rd:// sync with reciprocal Ed25519 trust & live handshake verify")
+	m.renderSectionTitle("2", "Setup Kharej (Secondary Node)", "Import a trusted link and review any forwarded ports.")
 	choice, err := m.promptChoice("Choose setup method", []MenuChoice{
-		{Key: "link", Label: "Paste rd:// Setup Link (1-Step Instant Sync)", IsDefault: true},
+		{Key: "link", Label: "Paste rd:// setup link", IsDefault: true},
 		{Key: "manual", Label: "Manual / Custom Setup"},
 	}, "link")
 	if err != nil {
@@ -382,7 +384,7 @@ func (m *Menu) runSetupKharej(ctx context.Context) bool {
 		m.pause()
 		return false
 	}
-	prof, env, err := setuplink.ApplyBundle(ctx, m.opts.DataDir, m.opts.SocketPath, link, "secondary")
+	prof, env, err := m.importSetupLink(ctx, link)
 	if err != nil {
 		m.errMsg("Failed to apply rd:// link: " + err.Error())
 		m.pause()
@@ -427,7 +429,7 @@ func (m *Menu) runSetupKharejManual(ctx context.Context) bool {
 
 	m.printf("\n  %s %s\n", p.amber("[Step 2/4]"), p.bold("Setup Mode"))
 	mode, err := m.promptChoice("Choose mode", []MenuChoice{
-		{Key: "quick", Label: "Quick Setup (Smart Defaults)", IsDefault: true},
+		{Key: "quick", Label: "Quick Setup (defaults and optional forwarding)", IsDefault: true},
 		{Key: "custom", Label: "Custom / Fine-Tune (preset, quota, MSS, wire profile)"},
 	}, "quick")
 	if err != nil {

@@ -665,8 +665,9 @@ func (s *Server) deleteTunnelV2(ctx context.Context, name string, dryRun bool) (
 // importTunnelLinkV2 applies a unified v2 rd:// link and performs live handshake verification.
 func (s *Server) importTunnelLinkV2(ctx context.Context, w http.ResponseWriter, r *http.Request) (any, int, error) {
 	var req struct {
-		Link string `json:"link"`
-		Role string `json:"role,omitempty"`
+		Link           string `json:"link"`
+		AcceptMappings *bool  `json:"accept_mappings,omitempty"`
+		Role           string `json:"role,omitempty"`
 	}
 	if err := decodeControlJSON(w, r, &req); err != nil {
 		return nil, http.StatusBadRequest, errors.New("invalid JSON payload")
@@ -682,7 +683,7 @@ func (s *Server) importTunnelLinkV2(ctx context.Context, w http.ResponseWriter, 
 	if role == "" {
 		role = "secondary"
 	}
-	p, env, err := setuplink.ApplyBundle(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), raw, role)
+	p, env, err := setuplink.ApplyBundleWithMappings(ctx, s.cfg.DataDir, api.SocketPath(s.cfg.DataDir), raw, role, req.AcceptMappings == nil || *req.AcceptMappings)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}

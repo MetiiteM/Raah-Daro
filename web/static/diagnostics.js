@@ -11,12 +11,14 @@ const names={
 const levels=["FAIL","WARN","INFO","PASS","UNKNOWN"];
 const checkLevel=value=>levels.includes(value)?value:"UNKNOWN";
 const time=value=>typeof value==="string"&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
+const checkRows=doctor=>Array.isArray(doctor?.checks)?doctor.checks.filter(c=>c&&typeof c==="object"):null;
 
 export function incidents(data){
   if(!data||!Array.isArray(data.events)&&data.events!==null) return null;
   const rows=[];
   let pending;
   for(const e of data.events||[]){
+    if(!e) continue;
     if(e.type==="all_paths_lost"){
       pending={start:time(e.timestamp),end:null,reason:e.reason,active:false};
       rows.push(pending);
@@ -27,7 +29,8 @@ export function incidents(data){
     }
   }
   const since=time(data.unreachable_since);
-  if(data.peer_reachable===false&&since!==null){
+  if(data.peer_reachable===false&&since!==null&&since>0&&
+    (time(data.observed_at)===null||since<=time(data.observed_at))){
     if(pending) Object.assign(pending,{start:since,active:true});
     else rows.push({start:since,end:null,active:true});
   }
@@ -39,18 +42,84 @@ export function incidents(data){
 }
 
 export function supportReport(doctor,events,logs){
-  const checks=doctor?.checks?.map(c=>({
+  const checks=checkRows(doctor)?.map(c=>({
     name:Object.hasOwn(names,c.name)&&typeof c.name==="string"?c.name:"other",
     status:checkLevel(c.status)
   }))??null;
-  const counts=logs&&("entries" in logs)?{ERROR:0,WARN:0,INFO:0,DEBUG:0,OTHER:0}:null;
+  const counts=logs&&(Array.isArray(logs.entries)||logs.entries===null)?{ERROR:0,WARN:0,INFO:0,DEBUG:0,OTHER:0}:null;
   if(counts) for(const row of logs.entries||[]){
-    const level=String(row.level).toUpperCase();
+    const level=String(row?.level).toUpperCase();
     const normalized=["CRITICAL","FATAL"].includes(level)?"ERROR":level==="WARNING"?"WARN":level;
     counts[Object.hasOwn(counts,normalized)?normalized:"OTHER"]++;
   }
   return {overall:checkLevel(doctor?.overall_status),checks,log_counts:counts,
     outages:incidents(events)?.map(r=>({ongoing:r.active,duration_ms:r.ms,recovered:r.end!==null}))??null};
+}
+
+// Match the daemon's fixed state after the quoted profile name. Never infer
+// a failure from a name, log message or an operator-supplied incident reason.
+const profileCauses=new Map([
+  ["PAIRING INCOMPLETE",["جفت‌سازی تونل کامل نشده است.","Tunnel pairing is incomplete."]],
+  ["missing or revoked peer",["همتای تونل ثبت نشده یا دسترسی آن لغو شده است.","The tunnel peer is missing or revoked."]],
+  ["ERROR · profile did not start",["تونل راه‌اندازی نشد.","The tunnel failed to start."]],
+  ["ONE_WAY",["تبادل داده در یک جهت قطع شده است.","Traffic is flowing in only one direction."]],
+  ["STALLED",["تبادل داده در تونل متوقف شده است.","Traffic through the tunnel has stalled."]],
+  ["DOWN",["تونل قطع است. علت قطعی هنوز مشخص نیست.","The tunnel is down. The cause is unconfirmed."]],
+  ["LIMIT_REACHED · paused",["تونل به سقف مصرف رسیده و متوقف شده است.","The tunnel paused at its traffic limit."]],
+  ["STALE · missing or outdated live sample",["دادهٔ تازه‌ای برای تأیید وضعیت تونل نداریم.","A fresh tunnel status sample is unavailable."]],
+  ["DEGRADED",["کیفیت ارتباط تونل افت کرده است.","Tunnel quality has degraded."]],
+  ["UP · no mappings on either node",["تونل وصل است اما هیچ‌کدام از دو گره نگاشت ندارند.","The tunnel is up but neither node has a mapping."]],
+  ["UP · no local mappings, remote mappings unknown",["نگاشت محلی وجود ندارد و وضعیت سمت مقابل مشخص نیست.","No local mappings are present. Remote mappings are unknown."]],
+  ["runtime not confirmed for this profile",["اجرای این تونل هنوز تأیید نشده است.","The daemon has not confirmed this tunnel."]],
+  ["runtime profile absent from current configuration",["تونل در حال اجرا در تنظیمات فعلی وجود ندارد.","A running tunnel is missing from the current configuration."]]
+]);
+function causeFor(c,fa){
+  const summary=typeof c.summary==="string"?c.summary:"";
+  if(c.name==="tunnel_health"){
+    const state=/^"(?:[^"\\]|\\.)*" · (.+)$/u.exec(summary)?.[1];
+    if(profileCauses.has(state)) return fa(...profileCauses.get(state));
+    if(state?.endsWith(" · no confirmed active path")) return fa("مسیر فعالی برای تونل تأیید نشده است.","No active tunnel path is confirmed.");
+  }else{
+    const translated=persianSummary(summary);
+    if(translated!==summary) return fa(translated,summary);
+    if(c.name==="tunnels_yaml"&&summary.startsWith("invalid tunnels.yaml")) return fa("تنظیمات تونل‌ها معتبر نیست.","The tunnel configuration is invalid.");
+  }
+  return fa("این بررسی نیاز به پیگیری دارد. علت دقیق مشخص نیست.","This check needs attention. The exact cause is unknown.");
+}
+
+export function diagnose(doctor,report,fa){
+  const checks=checkRows(doctor)||[];
+  const result=(level,cause,evidence,next,check=null)=>({level,cause,evidence,next,check});
+  const retry=fa("بررسی را تازه کنید و بخش‌های در دسترس را دوباره ببینید.","Refresh the checks and review the available results.");
+  const failure=checks.find(c=>c.status==="FAIL");
+  const warning=checks.find(c=>c.status==="WARN"&&c.name==="tunnel_health")||checks.find(c=>c.status==="WARN");
+  if(!failure&&report.outages?.some(r=>r.ongoing)) return result("FAIL",
+    fa("ارتباط دیمون با همتا قطع است. علت قطعی هنوز مشخص نیست.","The daemon cannot reach its peer. The cause is unconfirmed."),
+    fa("دیمون شروع قطعی را ثبت کرده و هنوز به همتا دسترسی ندارد.","The daemon reports an ongoing loss of peer reachability."),
+    fa("زمان شروع قطعی را با لاگ‌های هر دو گره مقایسه کنید.","Compare the outage start time with logs on both nodes."));
+  const c=failure||warning;
+  if(c){
+    const name=Object.hasOwn(names,c.name)?fa(...names[c.name]):fa("بررسی گره","Node check");
+    const evidence=name+" · "+fa(c.status==="FAIL"?"خطا":"هشدار",c.status==="FAIL"?"Failed":"Warning");
+    return result(c.status,causeFor(c,fa),evidence,fa(c.suggestion_fa,c.suggestion)||retry,c);
+  }
+  if(report.overall!=="PASS"||!checks.length||checks.some(c=>checkLevel(c.status)==="UNKNOWN")||
+     !report.outages||!report.log_counts) return result(["FAIL","WARN"].includes(report.overall)?report.overall:"UNKNOWN",
+    fa("برای تشخیص علت اطلاعات کافی نداریم.","There is insufficient evidence for a diagnosis."),
+    !checks.length?fa("نتیجهٔ بررسی گره موجود نیست.","Node checks are unavailable."):
+      !report.outages?fa("رویدادها دریافت نشدند.","Events are unavailable."):
+      !report.log_counts?fa("لاگ سرویس دریافت نشد.","Service log unavailable."):fa("نتیجهٔ بررسی‌ها کامل نیست.","Check details are incomplete."),retry);
+  if(report.log_counts.ERROR) return result("INFO",
+    fa("خطا ثبت شده اما قطعی جاری تأیید نشده است.","Recent errors do not establish a current outage."),
+    fa("تعداد خطاهای اخیر","Recent errors")+" · "+report.log_counts.ERROR,
+    fa("زمان خطاها را با رویدادهای قطعی مقایسه کنید.","Compare error timestamps with the outage history."));
+  const recovered=report.outages.filter(r=>r.recovered).length;
+  if(recovered) return result("INFO",fa("بازیابی ارتباط ثبت شده است.","Connectivity recovery was recorded."),
+    fa("تعداد بازیابی‌ها","Recorded recoveries")+" · "+recovered,
+    fa("در صورت تکرار، زمان قطعی‌ها را با لاگ سرویس مقایسه کنید.","If outages recur, compare their timestamps with the service log."));
+  return result("PASS",fa("بررسی‌های گره خطا یا هشداری نشان نمی‌دهند.","Node checks show no failures or warnings."),
+    fa("تعداد بررسی‌ها","Checks reviewed")+" · "+checks.length,
+    fa("اگر مشکل ادامه دارد، لینک تونل موردنظر را آزمایش کنید.","If symptoms persist, run a link test for the affected tunnel."));
 }
 
 export async function diagnostics({api,h,fa,t,action,badge,pair,switchView,renderSettings,toast},box){
@@ -83,7 +152,9 @@ export async function diagnostics({api,h,fa,t,action,badge,pair,switchView,rende
     try{await navigator.clipboard.writeText(data);toast(t("copied"));}
     catch{toast(fa("کپی ممکن نیست. گزارش را دانلود کنید.","Clipboard unavailable. Download the report."),"err");}
   }
-  const checks=[...(doctor?.checks||[])].sort((a,b)=>levels.indexOf(checkLevel(a.status))-levels.indexOf(checkLevel(b.status)));
+  const checks=(checkRows(doctor)||[]).sort((a,b)=>levels.indexOf(checkLevel(a.status))-levels.indexOf(checkLevel(b.status)));
+  const diagnosis=diagnose(doctor,report,fa);
+  let target;
   const counts=report.log_counts;
   const stats=card(h("div",{class:"tc-head"},title(fa("سلامت گره","Node health")),status(report.overall)),
     doctor?row(...["FAIL","WARN","PASS"].map(level=>row(status(level),title(checks.filter(c=>c.status===level).length)))):note(fa("دریافت نتیجهٔ بررسی ناموفق بود.","Checks unavailable.")),
@@ -101,6 +172,7 @@ export async function diagnostics({api,h,fa,t,action,badge,pair,switchView,rende
     const original=summary!==c.summary?h("details",{},text("summary","جزئیات فنی"),h("div",{dir:"ltr",text:c.summary})):null;
     const item=h("div",{class:"diag-check"},row(status(level),title(name)),
       h("div",{dir:"auto",text:summary}),original,hint&&note(fa("پیشنهاد · ","Next step · ")+hint));
+    if(c===diagnosis.check) target=item;
     (level==="PASS"||level==="INFO"?rest:problems).push(item);
   }
   const results=card(title(fa("نتیجهٔ بررسی‌ها","Check results")),...problems,
@@ -121,7 +193,14 @@ export async function diagnostics({api,h,fa,t,action,badge,pair,switchView,rende
   }
   if(history?.length>3) list.append(more);
   const tools=row(btn(t("refresh"),renderSettings),btn(fa("دانلود گزارش","Download report"),download,"amber"),btn(t("copy_masked"),copy));
-  box.replaceChildren(h("div",{class:"form-stack"},pair(stats,logCard),tools,
+  const summary=card(h("div",{class:"tc-head"},title(fa("اولویت عیب‌یابی","Diagnostic priority")),status(diagnosis.level)),
+    title(diagnosis.cause),note(diagnosis.evidence),h("div",{dir:"auto",text:fa("قدم بعدی · ","Next step · ")+diagnosis.next}),
+    target?row(btn(fa("مشاهدهٔ بررسی مرتبط","View related check"),()=>{
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"center"});
+    })):null);
+  box.replaceChildren(h("div",{class:"form-stack"},summary,pair(stats,logCard),tools,
     note(fa("گزارش اشتراکی فقط شامل نتیجهٔ بررسی‌ها، تعداد لاگ‌ها و مدت قطعی‌هاست.","Shared reports contain only check outcomes, log counts and outage durations.")),
     list,checks.length?results:null));
 }

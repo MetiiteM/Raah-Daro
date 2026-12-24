@@ -161,3 +161,27 @@
 .mobile-nav .mnav-item{min-height:40px;padding:6px 2px}
 .main{padding-bottom:110px}
 }
+
+.stages{display:flex;gap:6px;padding:0;list-style:none;margin:0 0 20px}
+.stages li{flex:1;border-top:3px solid var(--border);padding:8px 0 0;font-size:13px;text-align:center;color:var(--muted)}
+.stages [aria-current=step]{border-color:var(--cyan);color:var(--cyan);font-weight:700}
+.ports[open] summary{margin-bottom:8px}
+.ports .field{margin-block:10px}
+.ports .btn{min-height:36px}
+.ports textarea{resize:vertical;font-size:13px}
+.mapping-row{padding:10px 0;border-top:1px solid var(--border)}
+.mapping-row .split-grid{gap:10px}
+.mapping-row input{font-size:13px}
+.mapping-row .btn{color:var(--danger);background:transparent}
+.link-status{display:grid;gap:8px;padding:16px;margin-block:16px;border:1px solid var(--border);border-inline-start:3px solid var(--amber);border-radius:10px;background:var(--bg)}
+.link-status.linked{border-inline-start-color:var(--emerald)}
+.link-status.linked strong{color:var(--emerald)}
+.link-status p{margin:0}
+.link-status .btn{justify-self:start}
+.link-status .btn[hidden]{display:none}
+.modal-body .diff-row bdi{overflow-wrap:anywhere}
+.modal-body:has(.stages) .diff-row{padding-block:8px}
+@media(prefers-reduced-motion:no-preference){
+  .modal-body .stages,.link-status,.mapping-row{animation:rd-arrive .18s ease-out}
+  @keyframes rd-arrive{from{opacity:.4;transform:translateY(3px)}}
+}

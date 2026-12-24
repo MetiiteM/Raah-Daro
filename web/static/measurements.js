@@ -42,15 +42,128 @@ export function measurementBoard(snap,seen=new Map()){
   return {groups,percent,elapsed,running:!stopped&&["direct","reverse"].includes(snap.phase)};
 }
 
+// The coordinator emits TESTING followed by a final sample for each protocol.
+// Ignore partial, skipped or unobserved stages when estimating a typical runtime.
+export function estimate(groups){
+  const rows=groups.flatMap(g=>g.rows);
+  const times=rows.filter(r=>["OK","UNSTABLE"].includes(r.stage)&&r.seconds>0)
+    .map(r=>r.seconds).sort((a,b)=>a-b);
+  if(times.length<2)return null;
+  const mid=Math.floor(times.length/2);
+  const typical=(times[mid]+times[Math.floor((times.length-1)/2)])/2;
+  const current=rows.find(r=>r.stage==="TESTING");
+  if(current?.seconds>=typical)return null;
+  const remaining=rows.filter(r=>["TESTING","PENDING","QUEUED"].includes(r.stage)).length;
+  return remaining?Math.ceil(remaining*typical-(current?.seconds||0)):null;
+}
+
+const knownProtocols=new Set(["tcp-tls","wss-tls","h2-tls","split-http","quic","udp-obfs","wg-udp","asymmetric-quic","dnstt","icmp"]);
+const historyKey="rd.measurements.v1";
+const positive=n=>Number.isFinite(n)&&n>0?n:null;
+export function rankedSamples(snap){
+  return ["direct","reverse"].flatMap(direction=>{
+    const rows=snap[direction+"_rows"];
+    return !Array.isArray(rows)?[]:rows.filter(r=>r.status==="OK"&&knownProtocols.has(r.protocol)&&
+      Number.isFinite(r.score)&&r.score>=0&&r.score<=100).map(r=>({
+      direction,protocol:r.protocol,score:r.score,rtt:positive(r.rtt_ms),down:positive(r.down_mbps),up:positive(r.up_mbps)
+    }));
+  }).sort((a,b)=>b.score-a.score||(a.rtt??Infinity)-(b.rtt??Infinity));
+}
+
+// Store only canonical protocol IDs, direction and numeric measurements. Never
+// persist arbitrary strings from a peer, raw snapshots, metadata or credentials.
+export function archive(snap){
+  const stamp=Date.parse(snap.started_at);
+  const rows=rankedSamples(snap);
+  if(!rows.length||!Number.isFinite(stamp)||stamp<=0||snap.phase!=="done"||!snap.done||snap.error)return null;
+  const depth=["quick","standard","deep"].includes(snap.depth)?snap.depth:null;
+  return {stamp,depth,rows};
+}
+
+function readRuns(){
+  try{
+    const raw=localStorage.getItem(historyKey);
+    if(!raw||raw.length>64000)return [];
+    return JSON.parse(raw).slice(0,8).filter(run=>Number.isFinite(run.stamp)&&run.stamp>0&&run.stamp<8640000000000000&&
+      [null,"quick","standard","deep"].includes(run.depth)&&Array.isArray(run.rows)&&run.rows.length<=20&&run.rows.length&&
+      run.rows.every(r=>knownProtocols.has(r.protocol)&&["direct","reverse"].includes(r.direction)&&
+        Number.isFinite(r.score)&&r.score>=0&&r.score<=100&&[r.rtt,r.down,r.up].every(n=>n===null||positive(n))));
+  }catch{return [];}
+}
+
 export function connect({$,h,state,t,fa,api,apiURL,action,badge,clear,muted,copyText,toast,switchView,openNewTunnelModal,applyControlPermission}){
 const seen=new Map();
-let clock,runID;
+let clock,runID,cleared;
+function rankings(meta,snap){
+  const live=rankedSamples(snap);
+  const record=archive(snap);
+  let runs=readRuns();
+  if(record&&record.stamp!==cleared&&!runs.some(r=>r.stamp===record.stamp)){
+    const next=[record,...runs].sort((a,b)=>b.stamp-a.stamp).slice(0,8);
+    try{localStorage.setItem(historyKey,JSON.stringify(next));runs=next;}catch{}
+  }
+  if(!live.length&&snap.phase!=="idle")return;
+  const rows=live.length?live:runs[0]?.rows;
+  if(!rows)return;
+  const depthName=d=>fa(({quick:"سریع",standard:"استاندارد",deep:"عمیق"})[d],d);
+  const label=r=>[new Date(r.stamp).toLocaleString(fa("fa-IR","en-GB")),depthName(r.depth)].filter(Boolean).join(" · ");
+  const title=live.length?fa("رتبه‌بندی مسیرها","Path rankings"):fa("آخرین نتیجهٔ محلی","Last local result");
+  const section=h("section",{class:"mb-rank"},h("div",{class:"mb-head"},h("strong",{text:title}),
+    h("small",{class:"muted",text:live.length?fa("فقط موفق · امتیاز از ۱۰۰","Passed only · Score / 100"):label(runs[0])})));
+  const chart=h("div",{class:"mb-chart"});
+  function paint(previous){
+    const values=[...rows,...(previous?.rows||[])];
+    const throughput=values.some(r=>r.down||r.up);
+    const max=Math.max(1,...values.flatMap(r=>[r.down||0,r.up||0]));
+    const metric=n=>n?n.toFixed(1):"—";
+    const plots=rows.map((r,i)=>{
+      const last=previous?.rows.find(p=>p.protocol===r.protocol&&p.direction===r.direction);
+      const diff=last?r.score-last.score:null;
+      const bar=(n,kind)=>h("span",{class:"mb-line "+kind},n&&h("i",{style:"width:"+100*n/max+"%"}));
+      return h("div",{class:"mb-result"},
+        h("bdi",{class:"mb-place",dir:"ltr",text:"#"+(i+1)}),
+        h("div",{},h("bdi",{dir:"ltr",text:r.protocol}),
+          h("small",{text:r.direction==="direct"?fa("مستقیم","Direct"):fa("معکوس","Reverse")})),
+        h("div",{class:"mb-metrics",dir:"ltr"},
+          throughput?h("div",{"aria-hidden":"true"},bar(r.down,"mb-down"),bar(r.up,"mb-up")):
+            h("span",{class:"mb-line mb-up","aria-hidden":"true"},h("i",{style:"width:"+r.score+"%"})),
+          h("small",{text:throughput?"↓ "+metric(r.down)+" · ↑ "+metric(r.up)+" Mbps":"RTT "+metric(r.rtt)+" ms"})),
+        h("div",{class:"mb-score"},h("bdi",{dir:"ltr",text:r.score}),
+          previous?h("small",{dir:"ltr",text:diff==null?"—":(diff>0?"+":"")+diff}):null));
+    });
+    chart.replaceChildren(...plots);
+  }
+  paint(null);
+  section.append(chart);
+  if(runs.length&&(snap.done||snap.phase==="idle")){
+    const stamp=record?.stamp||(!live.length?runs[0].stamp:null);
+    const others=runs.filter(r=>r.stamp!==stamp);
+    const actions=h("div",{class:"mb-compare"});
+    if(others.length){
+      const select=h("select",{class:"input","aria-label":fa("مقایسه با نتیجهٔ محلی","Compare local run")},
+        h("option",{text:fa("مقایسهٔ امتیاز با…","Compare score with…")}),
+        others.map(r=>h("option",{text:label(r)})));
+      select.onchange=()=>paint(others[select.selectedIndex-1]);
+      actions.append(select);
+    }
+    actions.append(action(fa("پاک کردن سوابق","Clear history"),()=>{
+      try{localStorage.removeItem(historyKey);}catch{return toast(fa("پاک‌سازی ناموفق بود","Could not clear history"),"err");}
+      cleared=record?.stamp;
+      if(live.length){actions.remove();paint(null);}else section.remove();
+    },"ghost btn-sm",false));
+    section.append(actions,h("small",{class:"muted",text:fa("حداکثر ۸ نتیجه در این مرورگر · اختلاف امتیاز برای پروتکل و جهت یکسان؛ مقصد ذخیره نمی‌شود.",
+      "Up to 8 runs in this browser. Score changes match protocol and direction only. Destinations are not saved.")}));
+  }
+  meta.append(section);
+}
 function progress(snap,meta,phaseLabel){
   clearInterval(clock);
   const id=snap.started_at||snap.host;
   if(runID!==id||["waiting_peer","idle"].includes(snap.phase))seen.clear();
   runID=id;
   const {groups,percent,elapsed,running}=measurementBoard(snap,seen);
+  const eta=running?estimate(groups):null;
+  const remaining=h("bdi",{dir:"ltr",class:"mb-time",text:duration(eta)});
   const clocks=[];
   const timing=(n,live)=>{
     const el=h("bdi",{dir:"ltr",class:"mb-time",text:duration(n)});
@@ -76,12 +189,14 @@ function progress(snap,meta,phaseLabel){
     h("div",{class:"mb-dial",role:"progressbar","aria-label":fa("پیشرفت کل","Overall progress"),"aria-valuenow":percent,
       style:"--mb-value:"+(percent||0)+"%"},h("bdi",{dir:"ltr",text:percent==null?"—":percent+"%"})),
     h("div",{class:"mb-info"},h("strong",{text:phaseLabel}),h("small",{class:"muted",text:context}),
-      h("div",{},fa("زمان سپری‌شده ","Elapsed "),timing(snap.phase==="waiting_peer"?null:elapsed,running))));
+      h("div",{},fa("زمان سپری‌شده ","Elapsed "),timing(snap.phase==="waiting_peer"?null:elapsed,running)),
+      running?h("div",{},fa("ماندهٔ تقریبی ","Est. left "),remaining):null));
   meta.append(h("div",{class:"mb-board"},summary,...lanes));
   if(clocks.length){
     const since=Date.now();
     clock=setInterval(()=>{
       const delta=Math.floor((Date.now()-since)/1000);
+      remaining.textContent=duration(eta>delta?eta-delta:null);
       for(const [el,n] of clocks)el.textContent=duration(n+delta);
     },1000);
   }
@@ -113,6 +228,7 @@ function renderCoordSnapshot(snap) {
     meta.append(h("span",{class:"pill pill-info",text:label}));
   }
   if(snap.error) meta.append(h("div",{role:"alert",class:"form-err",dir:"auto",text:snap.error}));
+  rankings(meta,snap);
   if (snap.path_mtu > 0) meta.append(h("span", { class: "pill pill-emerald ltr-val", text: "MTU " + snap.path_mtu + " / MSS " + (snap.tcp_mss_clamp || 0) }));
   meta.append(h("span", { class: "muted", text: fa("↑ ارسال از آغازگر · ↓ دریافت در آغازگر","↑ From dialer · ↓ To dialer") }));
 

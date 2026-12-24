@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -377,6 +378,117 @@ type profileManager interface {
 	Manage(context.Context, managed.Request) (managed.Response, error)
 }
 
+// A replacement is decoded separately so encoding/json cannot reuse the
+// original slice or silently accept misspelled and null mapping fields.
+func mappingReplacement(raw json.RawMessage) ([]tunnels.Mapping, error) {
+	var rows []map[string]*string
+	if json.Unmarshal(raw, &rows) != nil || rows == nil || len(rows) > 256 {
+		return nil, errors.New("mappings must be an array with at most 256 entries")
+	}
+	result := make([]tunnels.Mapping, len(rows))
+	for i, row := range rows {
+		m := &result[i]
+		seen := map[string]bool{}
+		for key, value := range row {
+			k := strings.ToLower(key)
+			if value == nil || seen[k] || strings.ContainsAny(*value, "\x00\r\n\t\x1b") {
+				return nil, fmt.Errorf("invalid mapping %d field %q", i+1, key)
+			}
+			seen[k] = true
+			switch k {
+			case "listen":
+				m.Listen = *value
+			case "target":
+				m.Target = *value
+			case "proxy":
+				m.Proxy = *value
+			default:
+				return nil, fmt.Errorf("unknown mapping %d field %q", i+1, key)
+			}
+		}
+		if m.Listen == "" || m.Target == "" {
+			return nil, fmt.Errorf("mapping %d requires a listener and target", i+1)
+		}
+	}
+	return result, nil
+}
+
+// Check configured listeners without touching sockets. The actual bind is
+// still checked by EditProfile at commit time. An unspecified bind can
+// reserve both families on a dual-stack host.
+func checkProfileBindings(profiles []tunnels.Profile) error {
+	type portKey struct {
+		network string
+		port    uint16
+	}
+	type owner struct {
+		first, any string
+		exact      map[netip.Addr]string
+	}
+	used := make(map[portKey]*owner)
+	reserve := func(network, addr, name string) error {
+		parsed, err := netip.ParseAddrPort(addr)
+		if err != nil || parsed.Port() == 0 {
+			return fmt.Errorf("invalid listener %q", addr)
+		}
+		ip := parsed.Addr().Unmap()
+		k := portKey{network, parsed.Port()}
+		o := used[k]
+		if o == nil {
+			o = &owner{first: name, exact: map[netip.Addr]string{}}
+			used[k] = o
+		} else {
+			conflict := o.any
+			if ip.IsUnspecified() {
+				conflict = o.first
+			} else if conflict == "" {
+				conflict = o.exact[ip]
+			}
+			if conflict != "" {
+				return fmt.Errorf("%s listener %s already used by %s", network, addr, conflict)
+			}
+		}
+		if ip.IsUnspecified() {
+			o.any = name
+		} else {
+			o.exact[ip] = name
+		}
+		return nil
+	}
+	for _, p := range profiles {
+		if p.Enabled != nil && !*p.Enabled {
+			continue
+		}
+		if p.Direction == "reverse" {
+			ep, err := transport.ParseEndpoint(p.Endpoint)
+			if err != nil {
+				return err
+			}
+			network := "tcp"
+			switch ep.Carrier {
+			case transport.CarrierICMP:
+				network = "icmp"
+			case transport.CarrierQUIC, transport.CarrierUDPObfs, transport.CarrierWGUDP, transport.CarrierDNSTT, transport.CarrierAsymmetricQUIC:
+				network = "udp"
+			}
+			if err := reserve(network, ep.Addr, p.Name); err != nil {
+				return err
+			}
+		}
+		for _, m := range p.Mappings {
+			if err := reserve("tcp", m.Listen, p.Name); err != nil {
+				return err
+			}
+			if p.CarryUDP {
+				if err := reserve("udp", m.Listen, p.Name); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func applyProfilePatch(next *tunnels.Profile, patch map[string]json.RawMessage) (string, error) {
 	var revision string
 	var appendMapping struct {
@@ -389,6 +501,9 @@ func applyProfilePatch(next *tunnels.Profile, patch map[string]json.RawMessage) 
 		"quota_gb": &next.QuotaGB, "tcp_mss_clamp": &next.MSS, "enabled": &next.Enabled,
 	}
 	for field, raw := range patch {
+		if field == "mappings" {
+			continue
+		}
 		target, ok := allowed[field]
 		if !ok || string(raw) == "null" || json.Unmarshal(raw, target) != nil {
 			return "", fmt.Errorf("invalid tunnel patch field %q", field)
@@ -396,6 +511,16 @@ func applyProfilePatch(next *tunnels.Profile, patch map[string]json.RawMessage) 
 	}
 	if revision == "" {
 		return "", errors.New("revision required")
+	}
+	if raw, replace := patch["mappings"]; replace {
+		if _, add := patch["append_mapping"]; add || next.Mode == "l3" {
+			return "", errors.New("mappings requires an L4 profile and cannot be combined with append_mapping")
+		}
+		mappings, err := mappingReplacement(raw)
+		if err != nil {
+			return "", err
+		}
+		next.Mappings = mappings
 	}
 	if _, add := patch["append_mapping"]; add {
 		listen, target := strings.TrimSpace(appendMapping.Listen), strings.TrimSpace(appendMapping.Target)
@@ -467,8 +592,8 @@ func (s *Server) upsertTunnelV2(ctx context.Context, original string, next tunne
 			next.Enabled = &on
 		}
 	}
-	if dryRun {
-		// Parse the complete candidate without writing backups or probing ports.
+	// Validate both paths before delegating writes to a local or managed backend.
+	{
 		candidate := slices.Clone(profiles)
 		if idx < 0 {
 			candidate = append(candidate, next)
@@ -488,7 +613,12 @@ func (s *Server) upsertTunnelV2(ctx context.Context, original string, next tunne
 		if _, err = tunnels.Parse(data); err != nil {
 			return nil, http.StatusBadRequest, err
 		}
-		return map[string]any{"dry_run": true, "diff": tunnels.DiffProfile(old, &next), "profile": next}, http.StatusOK, nil
+		if err := checkProfileBindings(candidate); err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+		if dryRun {
+			return map[string]any{"dry_run": true, "diff": tunnels.DiffProfile(old, &next), "profile": next}, http.StatusOK, nil
+		}
 	}
 	var err error
 	if path != "" {

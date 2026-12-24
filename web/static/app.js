@@ -436,49 +436,24 @@ editorTools({$,h,state,t,fa,field,pair,input,select,action,cancel,openModal,clos
 }
 const startSetup=()=>launchEditor("startSetup",[]);
 const openNewTunnelModal=pf=>launchEditor("openNewTunnelModal",[pf]);
-const openEditModal=tn=>launchEditor("openEditModal",[tn]);
+const openEditModal=(tn,ports=false)=>launchEditor("openEditModal",[tn,ports]);
 async function toggleTunnel(tn) {
 try {
 await api(pathFor(tn.name),{method:"PATCH",body:{revision:state.revision,enabled:!tn.enabled}});
 await loadAll();
 } catch(e) { toast(e.message,"err"); }
 }
-function openImportModal() {
-const ta = h("textarea", { class: "input ltr-val", rows: "4", placeholder: "rd://...",spellcheck:"false",autocomplete:"off",required:true });
-const resBox = h("div", { class: "hidden",role:"status" });
-const applyBtn = action(t("apply"), async () => {
-if (!ta.reportValidity()) return;
-try {
-const res = await api("/api/v1/tunnels/import", { method: "POST", body: { link: ta.value.trim(), role: "secondary" } });
-clear(resBox);
-resBox.className = "code-box";
-const hs = res.handshake || {};
-resBox.append(h("div", null,
-badge(hs.code || "IMPORTED"),
-"  " + (hs.detail || "")
-));
-toast(fa("وارد شد · ","Imported ") + (res.profile?.name || res.profile?.Name || ""));
-await loadAll();
-} catch (e) { toast(e.message, "err"); }
-});
-openModal(t("import_rd"), [field(fa("لینک راه‌اندازی","Setup link"),ta), resBox],
-[cancel(), applyBtn]);
+async function setupTool(key,name){
+const view=state.view;
+try{
+const {setupTools}=await import("./setup.js");
+if(view!==state.view||$("app-shell").classList.contains("hidden"))return;
+const stateProfile=n=>state.tunnels.find(x=>x.name===n);
+setupTools({$,h,fa,t,action,field,openModal,closeModal,cancel,api,toast,copyText,pathFor,loadAll,openEditModal,applyControlPermission,stateProfile})[key](name);
+}catch(e){toast(e.message,"err");}
 }
-async function openShareModal(name) {
-try {
-const data = await api(pathFor(name) + "/link");
-const cmd = "sudo rd addtunnel '" + data.link + "'";
-const nodes = [
-data.qr_data_uri ? h("img", { class: "qr-img", src: data.qr_data_uri, alt: fa("کد اتصال","Setup QR code") }) : null,
-h("div", { class: "code-box", text: data.link }),
-h("div", { class: "code-box", text: cmd })
-];
-openModal(t("share_qr") + " — " + name, nodes, [
-action(t("copy")+" rd://",()=>copyText(data.link),"ghost",false),
-action(fa("کپی دستور","Copy command"),()=>copyText(cmd),"amber",false)
-]);
-} catch (e) { toast(e.message, "err"); }
-}
+const openShareModal=name=>setupTool("openShareModal",name);
+const openImportModal=()=>setupTool("openImportModal");
 function confirmDelete(name) {
 openModal(t("del") + " — " + name, [h("p", { class: "muted", text: fa("این تونل از تنظیمات حذف شود؟ یک نسخهٔ پشتیبان ذخیره می‌شود.","Delete this tunnel from tunnels.yaml? A backup will be saved.") })], [
 cancel(),

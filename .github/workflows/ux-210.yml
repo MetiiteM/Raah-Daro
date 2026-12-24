@@ -50,13 +50,15 @@ jobs:
       - name: Browser setup, live traffic and recovery on loopback only
         run: |
           sudo unshare -n bash -ec 'ip link set lo up; exec runuser -u runner -- "$1" -B tests/e2e/operator_journey.py /usr/local/bin/rd' _ "$RUNNER_TEMP/ux/bin/python"
+      - name: First connection via terminal menus
+        run: |
+          sudo unshare -n bash -ec 'ip link set lo up; exec runuser -u runner -- python3 -B tests/e2e/menu_journey.py /usr/local/bin/rd'
       - name: Check paired profiles, updates and history
         run: python3 -B tests/e2e/panel_pair.py /usr/local/bin/raah-daro
   upgrade:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      RD_LAB_RUNNER: ${{ runner.environment }}
       CGO_ENABLED: '0'
       GOPROXY: 'off'
     steps:
@@ -69,6 +71,8 @@ jobs:
           go-version: '1.27.4'
           cache: false
       - name: Install 2.0.3 and rehearse graceful update and rollback
+        env:
+          RD_LAB_RUNNER: ${{ runner.environment }}
         run: |
           set -euo pipefail
           test "$RD_LAB_RUNNER" = github-hosted

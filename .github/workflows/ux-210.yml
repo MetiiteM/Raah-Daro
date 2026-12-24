@@ -52,7 +52,18 @@ jobs:
           sudo unshare -n bash -ec 'ip link set lo up; exec runuser -u runner -- "$1" -B tests/e2e/operator_journey.py /usr/local/bin/rd' _ "$RUNNER_TEMP/ux/bin/python"
       - name: First connection via terminal menus
         run: |
-          sudo unshare -n bash -ec 'ip link set lo up; exec runuser -u runner -- python3 -B tests/e2e/menu_journey.py /usr/local/bin/rd'
+          sudo unshare -n bash -ec '
+            ip link set lo up
+            ip netns add rd-peer
+            trap "ip netns del rd-peer" EXIT
+            ip link add lab0 type veth peer name lab1 netns rd-peer
+            ip addr add 192.0.2.1/30 dev lab0
+            ip link set lab0 up
+            ip -n rd-peer link set lo up
+            ip -n rd-peer addr add 192.0.2.2/30 dev lab1
+            ip -n rd-peer link set lab1 up
+            runuser -u runner -- python3 -B tests/e2e/menu_journey.py /usr/local/bin/rd
+          '
       - name: Check paired profiles, updates and history
         run: python3 -B tests/e2e/panel_pair.py /usr/local/bin/raah-daro
   upgrade:

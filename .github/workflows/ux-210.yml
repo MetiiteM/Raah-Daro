@@ -64,6 +64,10 @@ jobs:
             ip -n rd-peer link set lab1 up
             runuser -u runner -- python3 -B tests/e2e/menu_journey.py /usr/local/bin/rd
           '
+      - name: Physical session loss and stalled uplink
+        run: |
+          python3 -B tests/e2e/group_loss.py /usr/local/bin/rd
+          python3 -B tests/e2e/resume_pool.py /usr/local/bin/rd
       - name: Check paired profiles, updates and history
         run: python3 -B tests/e2e/panel_pair.py /usr/local/bin/raah-daro
   upgrade:

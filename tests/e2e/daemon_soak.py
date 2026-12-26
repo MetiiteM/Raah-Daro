@@ -26,7 +26,7 @@ class Echo(socketserver.BaseRequestHandler):
             self.request.sendall(data)
 
 
-def start_pair(binary, root, stack, ingress, target, *, relay=None):
+def start_pair(binary, root, stack, ingress, target, *, relay=None, resume=True):
     env = {k: v for k, v in os.environ.items() if not k.startswith("RAAH_DARO_")}
 
     def launch(label, *args, trace=False):
@@ -60,7 +60,7 @@ def start_pair(binary, root, stack, ingress, target, *, relay=None):
         if node == b:
             profile["mappings"] = [dict(listen=ingress, target=target)]
         (node / "tunnels.yaml").write_text(json.dumps(dict(version=1, tunnels=[profile])))
-        processes[direction] = launch(direction, "daemon", "--dir", node, "--status-interval", "0", *(["--resume-tcp"] if relay else []), trace=True)
+        processes[direction] = launch(direction, "daemon", "--dir", node, "--status-interval", "0", *(["--resume-tcp"] if relay and resume else []), trace=True)
     return processes
 
 

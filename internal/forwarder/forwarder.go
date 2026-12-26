@@ -517,6 +517,10 @@ func (il *IngressListener) handleClient(clientConn net.Conn) {
 
 	perf.TuneTCPConn(clientConn, il.perfProfile)
 
+	trace := beginTrace(clientConn)
+	if trace != nil {
+		defer trace.end()
+	}
 	stream, err := il.opener.OpenDataStream()
 	if err != nil {
 		_ = clientConn.Close()
@@ -539,12 +543,23 @@ func (il *IngressListener) handleClient(clientConn net.Conn) {
 		ProxyProtocol: il.rule.ProxyProtocol,
 	}
 	logical := prepareResume(il.opener, stream, &hdr, il.done)
+	if trace != nil {
+		trace.reason = "header_failed"
+		if logical != nil {
+			trace.bind(stream, "attach", "resume")
+		} else {
+			trace.bind(stream, "attach", "plain")
+		}
+	}
 	if err := WriteHeader(stream, hdr); err != nil {
 		_ = stream.Close()
 		_ = clientConn.Close()
 		return
 	}
 
+	if trace != nil {
+		trace.reason = "ack_failed"
+	}
 	// Wait for remote peer acknowledgment
 	if err := ReadAck(stream); err != nil {
 		_ = stream.Close()
@@ -553,7 +568,11 @@ func (il *IngressListener) handleClient(clientConn net.Conn) {
 	}
 	// Clear handshake deadline before entering relay mode
 	_ = stream.SetDeadline(time.Time{})
+	if trace != nil {
+		trace.reason = ""
+	}
 	if logical != nil {
+		logical.trace = trace
 		logical.onResume = il.recordResume
 		logical.attach(stream)
 		go func() {
@@ -566,7 +585,7 @@ func (il *IngressListener) handleClient(clientConn net.Conn) {
 		stream = logical
 	}
 
-	relayWithLimiter(clientConn, stream, il.perfProfile, il.limiter, &il.stats.BytesSent, &il.stats.BytesReceived)
+	relayWithLimiter(clientConn, stream, il.perfProfile, il.limiter, &il.stats.BytesSent, &il.stats.BytesReceived, trace)
 }
 
 func (il *IngressListener) recordResume(first bool, recovery, gap time.Duration) {

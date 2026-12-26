@@ -606,3 +606,14 @@ func TestOneWayRequiresInboundTrafficDuringMisses(t *testing.T) {
 		t.Fatalf("inbound probes survived: got %s", actual)
 	}
 }
+
+func TestAsymmetricJitterKeepsHeartbeatInsidePeerBudget(t *testing.T) {
+	th := DefaultThresholds()
+	_, _, peerDead := AdaptiveTimers(10*time.Millisecond, time.Millisecond, th)
+	for _, jitter := range []time.Duration{time.Millisecond, 200 * time.Millisecond, time.Second} {
+		hb, _, localDead := AdaptiveTimers(250*time.Millisecond, jitter, th)
+		if hb*4 > peerDead || hb < th.MinHeartbeat || localDead < peerDead {
+			t.Fatalf("jitter %v led to heartbeat %v, local dead %v, peer dead %v", jitter, hb, localDead, peerDead)
+		}
+	}
+}

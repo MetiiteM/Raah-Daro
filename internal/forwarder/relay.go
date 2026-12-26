@@ -63,7 +63,7 @@ func Relay(a net.Conn, b net.Conn) (aToB int64, bToA int64) {
 // RelayWithProfile bidirectionally copies data between two connections using pooled buffers sized
 // for the requested perf.Profile.
 func RelayWithProfile(a net.Conn, b net.Conn, profile perf.Profile) (aToB int64, bToA int64) {
-	return relayWithLimiter(a, b, profile, nil, nil, nil)
+	return relayWithLimiter(a, b, profile, nil, nil, nil, nil)
 }
 
 func relayWithLimiter(
@@ -73,6 +73,7 @@ func relayWithLimiter(
 	limiter *mappingLimiter,
 	sentCounter *int64,
 	recvCounter *int64,
+	trace *streamTrace,
 ) (aToB int64, bToA int64) {
 	defer a.Close()
 	defer b.Close()
@@ -92,6 +93,7 @@ func relayWithLimiter(
 			dst = &meteredWriter{w: b, counter: sentCounter, limiter: limiter}
 		}
 		n, err := io.CopyBuffer(dst, a, *bufPtr)
+		trace.finished("upload", err)
 		aToB = n
 		if err == nil || errors.Is(err, io.EOF) {
 			closeWriteSide(b)
@@ -113,6 +115,7 @@ func relayWithLimiter(
 			dst = &meteredWriter{w: a, counter: recvCounter, limiter: limiter}
 		}
 		n, err := io.CopyBuffer(dst, b, *bufPtr)
+		trace.finished("download", err)
 		bToA = n
 		if err == nil || errors.Is(err, io.EOF) {
 			closeWriteSide(a)

@@ -1223,6 +1223,7 @@ func (pm *PathManager) handleInbound(ctx context.Context, rawConn net.Conn, carr
 	select {
 	case <-sess.Done():
 		finalInfo := sess.PathInfo()
+		forwarder.TracePathDown(info.PathID)
 		pm.cfg.Logf("[Path DOWN] Inbound %s | Reason: %s", info.PathID, finalInfo.CloseReason)
 	case <-ctx.Done():
 		_ = sess.CloseWithReason("daemon shutting down")
@@ -1483,6 +1484,7 @@ func (pm *PathManager) runConnector(ctx context.Context, connKey, targetAddr str
 			st.LastError = closeReason
 			st.NextRetryAt = &nextAt
 		})
+		forwarder.TracePathDown(info.PathID)
 		pm.cfg.Logf("[Path DOWN] Outbound %s (%s) — reconnecting in %v (attempt #%d)",
 			info.PathID, closeReason, delay.Round(time.Millisecond), attempts)
 

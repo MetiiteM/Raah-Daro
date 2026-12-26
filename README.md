@@ -1,4 +1,4 @@
-# Raah-Daro v2.1.0-rc.2
+# Raah-Daro v2.1.0-rc.3
 
 > Release candidate for evaluation. The online installer defaults to the latest stable release.
 

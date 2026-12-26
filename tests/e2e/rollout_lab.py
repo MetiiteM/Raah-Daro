@@ -47,8 +47,9 @@ def rehearsal(work, stack):
         if asset:
             args += ["--offline",str(asset),"--sha256",hashlib.sha256(asset.read_bytes()).hexdigest()]
         return args
-    if (work/"base").read_bytes()!=rc1.read_bytes():
-        sp.run(deploy("update",rc2),check=True)
+    # Enable graceful mode with the candidate supervisor. The stable
+    # supervisor remains pinned when only the worker binary is updated.
+    sp.run(deploy("update",rc2),check=True)
     backend=stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1",0),Echo))
     backend.daemon_threads=True
     threading.Thread(target=backend.serve_forever,daemon=True).start()
@@ -92,6 +93,7 @@ def rehearsal(work, stack):
     cfg.write_text(json.dumps(dict(listen=public,check="echo",drain_seconds=90)))
     sp.run(["sudo","install","-g","raah-daro","-m","640",cfg,"/etc/raah-daro/rollout.json"],check=True)
     sp.run(deploy("enable-graceful"),check=True)
+    assert Path(str(binary)+".supervisor").read_bytes()==rc2.read_bytes()
     stack.callback(sp.run,["sudo","systemctl","stop",unit])
     sp.run(["sudo","systemctl","start",unit],check=True)
     def fresh():

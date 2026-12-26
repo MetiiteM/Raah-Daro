@@ -198,6 +198,7 @@ type Session struct {
 	pingSeq            uint64
 	inFlightWriteBytes atomic.Int64
 	dataConfirmedDelta atomic.Uint64
+	lastPayloadRead    atomic.Int64
 	explicitPending    atomic.Uint64
 	explicitConfirmed  atomic.Uint64
 }
@@ -775,27 +776,46 @@ func (s *Session) controlLoop() {
 	}
 }
 
+// silenceExpiredLocked controls teardown only. Recent payload reads are
+// never proof of reverse reachability and must not refresh probe health.
+// With an older peer, a late control frame may trail active smux streams.
+// Grant at most one additional adaptive window, capped by the configured
+// timeout. Static deadlines and wholly silent sessions are unchanged.
+func (s *Session) silenceExpiredLocked(now time.Time) bool {
+	dead := s.activeDead
+	if dead <= 0 {
+		dead = s.cfg.DeadTimeout
+	}
+	elapsed := now.Sub(s.lastSeen)
+	if elapsed < dead {
+		return false
+	}
+	if s.cfg.AdaptiveTimers && s.carrier == "tcp-tls" && elapsed < min(2*dead, s.cfg.DeadTimeout) {
+		at := s.lastPayloadRead.Load()
+		age := now.UnixNano() - at
+		if at > 0 && age >= 0 && age < int64(dead/2) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Session) checkLiveness() bool {
+	now := time.Now().UTC()
 	s.mu.RLock()
 	closed := s.closed
-	lastSeen := s.lastSeen
-	deadTimeout := s.activeDead
+	expired := s.silenceExpiredLocked(now)
 	s.mu.RUnlock()
 	if closed {
 		return true
 	}
-	if deadTimeout <= 0 {
-		deadTimeout = s.cfg.DeadTimeout
-	}
-
-	now := time.Now().UTC()
-	elapsed := now.Sub(lastSeen)
-	if elapsed >= deadTimeout {
-		if s.monitor != nil {
-			s.monitor.MarkDisconnected(true)
-		}
-		_ = s.CloseWithReason(fmt.Sprintf("dead peer timeout (silent for %v)", elapsed.Round(time.Millisecond)))
-		return true
+	if expired {
+		// Recheck while committing the close. A concurrently decoded control
+		// frame may have refreshed lastSeen since the initial snapshot.
+		_ = s.closeWithReason("", true)
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.closed
 	}
 
 	_ = s.sampleAndApplyHealth(now)
@@ -815,7 +835,9 @@ func (s *Session) heartbeatLoop() {
 		checkInterval = 10 * time.Millisecond
 	}
 
-	tickerPing := time.NewTicker(curHB)
+	// Re-evaluate the period after each dispatch. Repeatedly resetting
+	// a pending ticker on RTT changes could starve the peer of probes.
+	tickerPing := time.NewTimer(curHB)
 	tickerCheck := time.NewTicker(checkInterval)
 	defer tickerPing.Stop()
 	defer tickerCheck.Stop()
@@ -828,15 +850,12 @@ func (s *Session) heartbeatLoop() {
 			if s.checkLiveness() {
 				return
 			}
-			newHB, _, _ := s.currentTimers()
-			if diff := newHB - curHB; diff < -100*time.Millisecond || diff > 100*time.Millisecond {
-				curHB = newHB
-				tickerPing.Reset(curHB)
-			}
 		case <-tickerPing.C:
 			if s.checkLiveness() {
 				return
 			}
+			curHB, _, _ = s.currentTimers()
+			tickerPing.Reset(curHB)
 			seq := atomic.AddUint64(&s.pingSeq, 1)
 			now := time.Now().UTC()
 			probe := s.monitor.NextProbe(now)
@@ -897,9 +916,20 @@ func (c *trackedDataConn) Read(p []byte) (int, error) {
 		}
 	}
 	if n > 0 {
+		if c.sess.cfg.AdaptiveTimers && c.sess.carrier == "tcp-tls" {
+			c.sess.lastPayloadRead.Store(time.Now().UnixNano())
+		}
 		c.sess.dataConfirmedDelta.Add(uint64(n))
 	}
 	return n, err
+}
+
+// TraceStreamID exposes the underlying multiplexed stream ID where available.
+func (c *trackedDataConn) TraceStreamID() uint32 {
+	if stream, ok := c.Conn.(interface{ ID() uint32 }); ok {
+		return stream.ID()
+	}
+	return 0
 }
 
 func (c *trackedDataConn) CloseWrite() error {
@@ -1041,6 +1071,10 @@ func (s *Session) Close() error {
 
 // CloseWithReason terminates the session while recording the root reason if not already closed.
 func (s *Session) CloseWithReason(reason string) error {
+	return s.closeWithReason(reason, false)
+}
+
+func (s *Session) closeWithReason(reason string, silence bool) error {
 	var (
 		cb       func(PathInfo)
 		infoSnap PathInfo
@@ -1051,6 +1085,14 @@ func (s *Session) CloseWithReason(reason string) error {
 	if s.closed {
 		s.mu.Unlock()
 		return nil
+	}
+	if silence {
+		now := time.Now().UTC()
+		if !s.silenceExpiredLocked(now) {
+			s.mu.Unlock()
+			return nil
+		}
+		reason = fmt.Sprintf("dead peer timeout (silent for %v)", now.Sub(s.lastSeen).Round(time.Millisecond))
 	}
 	prevState := s.state
 	s.closed = true
@@ -1070,7 +1112,7 @@ func (s *Session) CloseWithReason(reason string) error {
 	s.mu.Unlock()
 
 	if s.monitor != nil {
-		s.monitor.MarkDisconnected(false)
+		s.monitor.MarkDisconnected(silence)
 	}
 	if notify && cb != nil {
 		cb(infoSnap)

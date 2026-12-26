@@ -49,6 +49,7 @@ func (l *resumeLink) send(kind byte, seq uint64, data []byte) error {
 // resumeConn owns the logical connection. An attachment owns only the
 // current carrier stream. Both sequence numbers survive attachment loss.
 type resumeConn struct {
+	trace                 *streamTrace
 	mu                    sync.Mutex
 	writeMu               sync.Mutex
 	change                chan struct{}
@@ -91,6 +92,9 @@ func (c *resumeConn) attachWithHandoff(conn net.Conn, began time.Time) bool {
 	}
 	old := c.link
 	link := &resumeLink{Conn: conn}
+	if old != nil || !c.detachedAt.IsZero() {
+		c.trace.bind(conn, "reattach", "resume")
+	}
 	c.link = link
 	c.detachedAt = time.Time{}
 	if c.outageStarted.IsZero() && !began.IsZero() {
@@ -109,12 +113,13 @@ func (c *resumeConn) attachWithHandoff(conn net.Conn, began time.Time) bool {
 	return true
 }
 
-func (c *resumeConn) detach(link *resumeLink) {
+func (c *resumeConn) detach(link *resumeLink, reason string) {
 	c.mu.Lock()
 	if c.link != link || c.err != nil {
 		c.mu.Unlock()
 		return
 	}
+	c.trace.bind(link.Conn, "detach", reason)
 	c.link = nil
 	now := time.Now()
 	c.detachedAt = now
@@ -124,7 +129,9 @@ func (c *resumeConn) detach(link *resumeLink) {
 	c.signalLocked()
 	c.mu.Unlock()
 
-	_ = link.Close()
+	// Closing a multiplexed stream can stall behind a blocked carrier write.
+	// Retention and reattachment must not wait for the old FIN/reset.
+	go link.Close()
 	deadline := now.Add(resumeRetention)
 	time.AfterFunc(time.Until(deadline), func() {
 		c.mu.Lock()
@@ -161,7 +168,7 @@ func (c *resumeConn) stop() {
 }
 
 func (c *resumeConn) readFrames(link *resumeLink) {
-	defer c.detach(link)
+	defer c.detach(link, "carrier_read")
 	for {
 		var head [13]byte
 		if _, err := io.ReadFull(link, head[:]); err != nil {
@@ -348,7 +355,7 @@ func (c *resumeConn) sendReliable(kind byte, payload []byte) error {
 		}
 		if link != nil && link != used {
 			if err := link.send(kind, seq, payload); err != nil {
-				c.detach(link)
+				c.detach(link, "carrier_write")
 			}
 			used = link
 			now := time.Now()
@@ -377,7 +384,7 @@ func (c *resumeConn) sendReliable(kind byte, payload []byte) error {
 			continue
 		}
 		if !now.Before(resendAt) {
-			c.detach(link)
+			c.detach(link, "ack_timeout")
 			continue
 		}
 		if healthAt.IsZero() || now.Before(healthAt) {

@@ -180,7 +180,7 @@ func (g *gate) switchTo(ctx context.Context, idx int) error {
 	}
 	ctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
-	version, err := g.ready(ctx, s)
+	version, err := g.ready(ctx, s, !started && busy && !deadline.IsZero() && s.digest == sum)
 	if err == nil && ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -273,6 +273,14 @@ func (g *gate) relay(c net.Conn, s *slot) {
 		return
 	}
 	defer remote.Close()
+	if os.Getenv("RD_TRACE_STREAMS") == "1" {
+		_, client, _ := net.SplitHostPort(c.RemoteAddr().String())
+		_, local, _ := net.SplitHostPort(remote.LocalAddr().String())
+		fmt.Fprintf(os.Stderr, "RD_RELAY event=open slot=%s client_port=%s worker_port=%s time_ms=%d\n", s.name, client, local, time.Now().UnixMilli())
+		defer func() {
+			fmt.Fprintf(os.Stderr, "RD_RELAY event=close slot=%s client_port=%s worker_port=%s time_ms=%d\n", s.name, client, local, time.Now().UnixMilli())
+		}()
+	}
 	done := make(chan struct{})
 	pipe := func(to, from net.Conn) {
 		if _, err := io.Copy(to, from); err != nil {

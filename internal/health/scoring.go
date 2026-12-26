@@ -95,6 +95,13 @@ func AdaptiveTimers(ewmaRTT, rttVar time.Duration, t Thresholds) (heartbeat, deg
 	if degraded >= dead {
 		degraded = (dead * 2) / 3
 	}
+	// Peers estimate RTT independently. One side can still be using the
+	// minimum dead timer while this side sees high jitter. Never let the
+	// outgoing cadence grow beyond a quarter of that minimum. Keep the
+	// wider local receive window for jitter and delayed acknowledgements.
+	if budget := t.MinDeadTimeout / 4; budget > 0 {
+		hb = min(hb, max(t.MinHeartbeat, budget))
+	}
 	return hb, degraded, dead
 }
 

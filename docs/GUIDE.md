@@ -192,9 +192,9 @@ Review additions, removals and destination changes before applying. Resolve dupl
 
 The estimate needs at least two timed results. It can change as slower probes finish. Compare the same protocol and direction under similar conditions. The panel keeps up to eight result summaries in browser storage for this origin when available. They are local to that browser profile. Use **Clear history** on a shared device.
 
-### RC.3 session recovery and rollback
+### TCP session recovery and rollback
 
-For TCP-only TCP/TLS profiles, explicitly enable Resume on both ends for the evaluation. Use `--resume-tcp` on the peer daemon and set `RAAH_DARO_ROLLOUT_RESUME_TCP=1` in the supervisor environment before starting its direct workers. Default installations keep Resume off. Profiles carrying UDP and Layer 3 profiles are excluded. Negotiation and an available healthy path are required. A worker restart cannot recover an in-memory stream.
+For TCP-only TCP/TLS profiles, explicitly enable Resume on both ends when you need session recovery. Use `--resume-tcp` on the peer daemon and set `RAAH_DARO_ROLLOUT_RESUME_TCP=1` in the supervisor environment before starting its direct workers. Default installations keep Resume off. Profiles carrying UDP and Layer 3 profiles are excluded. Negotiation and an available healthy path are required. A worker restart cannot recover an in-memory stream.
 
 The updated graceful readiness check runs in the supervisor. Replacing only the worker binary leaves the previous check in place. Plan the supervisor upgrade separately. A new worker must be UP. For an identical still-running draining worker, degraded health can be accepted only with recent and progressing peer status plus sustained successful service probes. Stale status, failed probes and expired leases still block promotion.
 

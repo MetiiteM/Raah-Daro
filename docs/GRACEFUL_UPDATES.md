@@ -1,4 +1,4 @@
-# 2.0.3 · Graceful TCP updates on Linux
+# 2.1.0 · Graceful TCP updates on Linux
 
 ## When this works
 
@@ -22,6 +22,10 @@ excluded. The automated rehearsal uses two independent peers. Validate that
 both endpoints actually serve the same application and have capacity for
 simultaneous workers. The supervisor does not synchronize configuration,
 identity, counters, credentials or application state across slots.
+
+## Returning to a draining worker
+
+A fresh worker must be UP and answer two application probes. The 2.1.0 supervisor can also reuse an identical running worker while it is still draining. If the worker reports DEGRADED, the supervisor requires recent local and peer status, a progressing peer sequence and repeated successful application checks over at least one second. A failed check leaves the active worker in place. Updating a worker alone does not upgrade the supervisor. Schedule supervisor replacement during maintenance as described below.
 
 ## TCP session isolation
 
@@ -52,7 +56,7 @@ Ordinary daemons, other presets and explicit positive pool sizes are unchanged.
 
 ## Prepare in a disposable environment
 
-1. Install the 2.0.3 package using the matching root `install.sh`. Complete
+1. Install the 2.1.0 package using the matching root `install.sh`. Complete
    the two enrollments in independent data directories under
    `/var/lib/raah-daro/blue` and `/var/lib/raah-daro/green`. Give each directory
    to the raah-daro service user, restrict it to mode 0700 and keep keys private.
@@ -76,7 +80,7 @@ not negotiate TLS. Use `"check":"echo"` only for a raw byte echo application.
 Never send an echo challenge to an arbitrary backend. If neither check is
 appropriate, use standard installation mode.
 
-4. With raah-daro, its panel and bot stopped, use the 2.0.3 installer in a
+4. With raah-daro, its panel and bot stopped, use the 2.1.0 installer in a
    maintenance window. The regular daemon's extra arguments in daemon.env
    are not forwarded to workers. Do not use this mode if they are required.
 
@@ -107,7 +111,7 @@ Use **U** in `rd`, `rd rollout status` or the panel to inspect the active
 slot, versions, open TCP streams, drain deadline and daemon profile health.
 The panel polls every three seconds. UNKNOWN means no usable profile reply.
 UP alone does not guarantee backend health. The switch also checks real traffic.
-These controls need the 2.0.3 supervisor. To replace an older supervisor,
+These controls need the 2.1.0 supervisor. To replace an older supervisor,
 stop services during maintenance, disable graceful mode, install the current
 version and enable graceful mode again with the reviewed configuration.
 
@@ -132,7 +136,7 @@ and test a new request. Restart the separate panel later to load updated UI file
 
 ## Update, rollback and diagnosis
 
-Use the 2.0.3 root installer for both operations. Without `--panel-confirm`, keep the separate panel and
+Use the 2.1.0 root installer for both operations. Without `--panel-confirm`, keep the separate panel and
 bot services inactive during rollout. The legacy quick installer, earlier
 installer scripts, self-updaters and manual service restarts do not implement
 this handover protocol. Never change slot bindings during a switch.

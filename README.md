@@ -1,12 +1,12 @@
-# Raah-Daro v2.1.0-rc.3
-
-> Release candidate for evaluation. The online installer defaults to the latest stable release.
+# Raah-Daro
 
 Encrypted server-to-server tunnels with Ed25519 mutual TLS 1.3, direct and reverse connections, ten transports, optional L3 TUN, a terminal menu and a self-hosted web panel.
 
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-007D9C)](go.mod)
 [![Linux amd64 and arm64](https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-334155)](https://github.com/MetiiteM/Raah-Daro/releases)
 [![MIT License](https://img.shields.io/badge/license-MIT-217346)](LICENSE)
+
+[Release notes](https://github.com/MetiiteM/Raah-Daro/releases/tag/v2.1.0) · [Operator guide](docs/GUIDE.md) · [Tunnel configuration](docs/TUNNELS.md) · [Graceful updates](docs/GRACEFUL_UPDATES.md)
 
 ## Quick start
 
@@ -43,7 +43,7 @@ rd test join 'RD-TEST1|...'      # Run on Kharej; live Reverse + Direct sync
 
 From a non-root account with administrator privileges, use `sudo rd`.
 
-### 2.0.3 operations
+### Operations and recovery
 
 Use **G** in `rd` to check existing Blue and Green profiles and prepare a
 [graceful rollout](docs/GRACEFUL_UPDATES.md). **U** opens the update center.
@@ -81,6 +81,14 @@ Keep the binary's original filename so it matches the entry in `SHA256SUMS`. A c
 | No menu appeared | Run `/usr/local/bin/rd version` to verify installation. Open an interactive SSH session and run `sudo /usr/local/bin/rd`. |
 | Missing `flock` | Install the Linux distribution's `util-linux` package, then retry. |
 | The profile exists but the connection is down | Check `sudo rd status --dir /var/lib/raah-daro` on both nodes and run the connection test from Manage. Verify the forwarded service separately. |
+
+## Web panel
+
+![Dashboard showing the active route, resource usage and tunnel status](docs/images/dashboard.png)
+
+The panel supports English and Persian. The dashboard above uses sample data. Use **Tunnels** to review port changes before saving. A listener accepts connections on its own server and forwards to the service on the peer. Pairing links omit local listeners by default.
+
+**Link test** compares direct and reverse paths. **Monitor** shows events and traffic history. **Settings** includes diagnostics, access controls and backups.
 
 ## Key features
 
